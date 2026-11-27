@@ -3,7 +3,7 @@ export function createSoundtrack(frame, script) {
   let ready = false;
   let enabled = true;
   let hasPlayed = false;
-  let playRequested = false;
+  let playRequested = true;
 
   function applyPlayback() {
     if (!ready) return;
@@ -37,7 +37,7 @@ export function createSoundtrack(frame, script) {
   connect();
 
   return {
-    playOnStart() {
+    retryAutoplay() {
       if (!enabled || hasPlayed) return;
       playRequested = true;
       applyPlayback();

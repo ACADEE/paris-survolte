@@ -16,7 +16,9 @@ const ui = Object.fromEntries([
 const audio = createAudio();
 const soundtrack = createSoundtrack(element('soundcloud-player'), element('soundcloud-api'));
 let soundOn = true;
-element('open-soundtrack').addEventListener('click', () => soundtrack.playOnStart());
+document.addEventListener('click', (event) => {
+  if (event.isTrusted && !ui.sound.contains(event.target)) soundtrack.retryAutoplay();
+});
 ui.sound.addEventListener('click', () => {
   soundOn = !soundOn;
   audio.set(soundOn);
@@ -221,10 +223,7 @@ function boot() {
   }
 
   function start() {
-    if (soundOn) {
-      audio.set(true);
-      soundtrack.playOnStart();
-    }
+    if (soundOn) audio.set(true);
     resetInputs();
     resetReadout();
     effects.clear();
