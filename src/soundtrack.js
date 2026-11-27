@@ -4,6 +4,7 @@ export function createSoundtrack(frame, script) {
   let enabled = true;
   let hasPlayed = false;
   let playRequested = true;
+  let retryTimer;
 
   function applyPlayback() {
     if (!ready) return;
@@ -19,18 +20,24 @@ export function createSoundtrack(frame, script) {
     const Widget = window.SC?.Widget;
     if (!Widget || widget) return;
     widget = Widget(frame);
-    widget.bind(Widget.Events.READY, () => {
+    function markReady() {
+      if (ready) return;
       ready = true;
       applyPlayback();
-    });
+    }
     widget.bind(Widget.Events.PLAY, () => {
-      if (enabled) {
+      if (!enabled) widget.pause();
+    });
+    widget.bind(Widget.Events.PLAY_PROGRESS, ({ currentPosition }) => {
+      if (enabled && currentPosition > 0) {
         hasPlayed = true;
         playRequested = false;
-      } else {
-        widget.pause();
+        clearTimeout(retryTimer);
       }
     });
+    widget.bind(Widget.Events.READY, markReady);
+    // The eager iframe can be ready before the widget API connects.
+    widget.isPaused(markReady);
   }
 
   script.addEventListener('load', connect, { once: true });
@@ -41,9 +48,16 @@ export function createSoundtrack(frame, script) {
       if (!enabled || hasPlayed) return;
       playRequested = true;
       applyPlayback();
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        if (!enabled || hasPlayed) return;
+        playRequested = true;
+        applyPlayback();
+      }, 900);
     },
     set(on) {
       enabled = on;
+      clearTimeout(retryTimer);
       playRequested = on;
       applyPlayback();
     },

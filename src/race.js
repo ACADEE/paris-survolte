@@ -22,15 +22,23 @@ export function freshRun() {
 }
 
 export function advanceRun(race, dt, controls) {
-  const { steering, jumping, pressed } = controls;
+  const { steering, targetX = null, jumping, pressed } = controls;
   const events = [];
   race.elapsed += dt;
   const speedSteps = Math.floor((race.elapsed + 1e-8) / SPEED_INTERVAL);
   race.speed = START_SPEED + speedSteps * SPEED_STEP;
   race.distance += race.speed * dt;
-  if (steering) race.turn = steering;
-  race.xSpeed = ease(race.xSpeed, steering * MAX_TURN_SPEED, steering ? 6.7 : 9.8, dt);
-  race.x = clamp(race.x + race.xSpeed * dt, -EDGE, EDGE);
+  const offset = targetX === null ? 0 : targetX - race.x;
+  const turn = targetX === null ? steering : clamp(offset / 1.28, -1, 1);
+  if (turn) race.turn = Math.sign(turn);
+  race.xSpeed = ease(race.xSpeed, turn * MAX_TURN_SPEED, turn ? 6.7 : 9.8, dt);
+  const nextX = clamp(race.x + race.xSpeed * dt, -EDGE, EDGE);
+  if (targetX !== null && offset * (targetX - nextX) <= 0) {
+    race.x = targetX;
+    race.xSpeed = 0;
+  } else {
+    race.x = nextX;
+  }
   if (Math.abs(race.x) === EDGE && Math.sign(race.xSpeed) === Math.sign(race.x)) race.xSpeed = 0;
   race.lean = ease(race.lean, -race.xSpeed * 0.025, 7.8, dt);
   race.cooldown = Math.max(0, race.cooldown - dt);

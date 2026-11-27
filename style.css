@@ -20,6 +20,7 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 5px; }
 
 #game { position: relative; isolation: isolate; min-height: 100vh; min-height: 100dvh; width: 100%; overflow: hidden; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+[data-state="countdown"] #world, [data-state="running"] #world { touch-action: none; }
 .shade, .impact { position: absolute; inset: 0; pointer-events: none; }
 .shade {
   background:
@@ -108,10 +109,13 @@ h1 em { display: block; font-style: normal; font-size: 0.77em; margin-top: 0.14e
 .soundtrack-inner { max-width: 970px; margin: auto; }
 .soundtrack-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 15px; }
 .soundtrack-heading h2 { font-size: clamp(23px, 4vw, 36px); line-height: 1; }
-.soundtrack iframe { display: block; width: 100%; height: 300px; border: 0; background: #191b22; }
+.soundtrack-player { height: 300px; }
+.soundtrack iframe { display: block; width: 100%; height: 100%; border: 0; background: #191b22; }
+.soundtrack iframe[inert] { position: fixed; top: 0; left: 0; height: 300px; visibility: hidden; }
 .soundtrack-credits { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; font-size: 11px; color: var(--muted); }
 .soundtrack-credits a { color: inherit; text-decoration: none; }
 .key-guide { display: flex; gap: clamp(17px, 3.25vw, 54px); }
+.swipe-guide { display: none; }
 .key-set { display: grid; row-gap: 7px; }
 .key-set > span { display: flex; align-items: center; gap: 4px; }
 kbd {
@@ -205,6 +209,8 @@ kbd {
 }
 
 @media (pointer: coarse) {
+  .key-guide { display: none; }
+  .swipe-guide { display: flex; gap: clamp(12px, 2vw, 24px); }
   .touch {
     display: flex; justify-content: space-between; position: absolute; bottom: max(16px, env(safe-area-inset-bottom));
     left: var(--gutter); right: var(--gutter); pointer-events: auto;

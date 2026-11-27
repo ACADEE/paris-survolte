@@ -3,7 +3,7 @@ import { createRoadster, poseDoors, poseWing } from './roadster.js';
 import { createBoulevard, createEiffel, decorateSky, makeShadow, reflectionTexture } from './paris.js';
 import { makeTraffic } from './traffic.js';
 import { createAudio, createEffects } from './effects.js';
-import { freshRun, advanceRun, hitsTraffic, thrustPower, COOLDOWN } from './race.js';
+import { freshRun, advanceRun, hitsTraffic, thrustPower, COOLDOWN, EDGE } from './race.js';
 import { createSoundtrack } from './soundtrack.js';
 
 const element = (id) => document.getElementById(id);
@@ -14,11 +14,15 @@ const ui = Object.fromEntries([
   'primary', 'primary-label', 'back', 'impact',
 ].map((id) => [id, element(id)]));
 const audio = createAudio();
-const soundtrack = createSoundtrack(element('soundcloud-player'), element('soundcloud-api'));
+const soundcloudFrame = element('soundcloud-player');
+const soundtrack = createSoundtrack(soundcloudFrame, element('soundcloud-api'));
+new IntersectionObserver(([entry]) => {
+  soundcloudFrame.inert = !entry.isIntersecting;
+}).observe(soundcloudFrame.parentElement);
 let soundOn = true;
 document.addEventListener('click', (event) => {
   if (event.isTrusted && !ui.sound.contains(event.target)) soundtrack.retryAutoplay();
-});
+}, { capture: true });
 ui.sound.addEventListener('click', () => {
   soundOn = !soundOn;
   audio.set(soundOn);
@@ -119,6 +123,8 @@ function boot() {
   let airFollow = 0;
   let wingOpening = 0;
   let jumpPressed = false;
+  let swipe = null;
+  let swipeTarget = null;
   let lastReadout = '';
   let lastRacingFrame = 0;
   let frame = 0;
@@ -167,6 +173,10 @@ function boot() {
   function resetInputs() {
     held.clear();
     jumpPressed = false;
+    swipeTarget = null;
+    const pointer = swipe?.pointer;
+    swipe = null;
+    if (pointer !== undefined && ui.world.hasPointerCapture(pointer)) ui.world.releasePointerCapture(pointer);
   }
 
   function finish() {
@@ -282,7 +292,12 @@ function boot() {
 
   function stepRace(dt) {
     const steering = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
-    const events = advanceRun(race, dt, { steering, jumping: held.has('Space'), pressed: jumpPressed });
+    const events = advanceRun(race, dt, {
+      steering,
+      targetX: steering ? null : swipeTarget,
+      jumping: held.has('Space'),
+      pressed: jumpPressed,
+    });
     jumpPressed = false;
     traffic.update(dt, race.speed, race.elapsed);
     for (const event of events) {
@@ -337,15 +352,16 @@ function boot() {
     shadow.position.x = race.x;
     shadow.scale.set(3.6 + race.y * 0.36, 5.6 + race.y * 0.40, 1);
     shadow.material.opacity = 0.86 / (1 + race.y * 0.49);
-    cameraFollow = damp(cameraFollow, race.x, 4.4, dt);
+    cameraFollow = damp(cameraFollow, race.x, phone ? 12 : 4.4, dt);
+    const followX = phone ? lerp(cameraFollow, race.x, 0.45) : cameraFollow;
     airFollow = damp(airFollow, race.y, 4.2, dt);
     const launch = state === 'countdown' ? smoothstep(countdown, 0, COUNTDOWN) : 0;
     const shake = reduceMotion ? 0 : swing;
     camera.fov = phone ? 61 : 52;
     camera.clearViewOffset();
     camera.updateProjectionMatrix();
-    camera.position.set(cameraFollow * 0.60 + shake, 4.31 + airFollow * 0.43 + launch * 0.42, 8.65 + launch * 1.4);
-    camera.lookAt(cameraFollow * 0.40, 1.57 + airFollow * 0.52, -9.65);
+    camera.position.set(followX * (phone ? 0.98 : 0.60) + shake, 4.31 + airFollow * 0.43 + launch * 0.42, 8.65 + launch * 1.4);
+    camera.lookAt(followX * (phone ? 0.91 : 0.40), 1.57 + airFollow * 0.52, -9.65);
     rim.position.x = 4.8 + 0.7 * race.x;
     rim.intensity = 27;
     tailGlow.intensity = 11;
@@ -399,8 +415,47 @@ function boot() {
   function down(code) {
     if (!['running', 'countdown'].includes(state)) return;
     if (code === 'Space' && !held.has(code)) jumpPressed = true;
+    if (code !== 'Space') swipeTarget = null;
     held.add(code);
   }
+
+  function moveSwipe(event) {
+    if (!swipe || swipe.pointer !== event.pointerId) return;
+    const dx = event.clientX - swipe.x;
+    const dy = event.clientY - swipe.y;
+    if (!swipe.axis) {
+      const across = Math.abs(dx);
+      const vertical = Math.abs(dy);
+      if (across >= 18 && across > vertical * 1.15) {
+        swipe.axis = 'horizontal';
+      } else if (vertical >= 18 && vertical > across * 1.15) {
+        swipe.axis = 'vertical';
+        if (dy < 0) jumpPressed = true;
+      }
+    }
+    if (swipe.axis === 'horizontal') {
+      swipeTarget = clamp(swipe.origin + dx * EDGE * 3.5 / width, -EDGE, EDGE);
+    }
+  }
+
+  ui.world.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'touch' || swipe || !['running', 'countdown'].includes(state)) return;
+    swipe = { pointer: event.pointerId, x: event.clientX, y: event.clientY, origin: race.x, axis: null };
+    ui.world.setPointerCapture(event.pointerId);
+  });
+  ui.world.addEventListener('pointermove', moveSwipe);
+  ui.world.addEventListener('pointerup', (event) => {
+    if (swipe?.pointer !== event.pointerId) return;
+    moveSwipe(event);
+    swipe = null;
+  });
+  function cancelSwipe(event) {
+    if (swipe?.pointer !== event.pointerId) return;
+    if (swipe.axis === 'horizontal') swipeTarget = null;
+    swipe = null;
+  }
+  ui.world.addEventListener('pointercancel', cancelSwipe);
+  ui.world.addEventListener('lostpointercapture', cancelSwipe);
 
   window.addEventListener('keydown', (event) => {
     if (event.code === 'Escape' && !event.repeat) {
