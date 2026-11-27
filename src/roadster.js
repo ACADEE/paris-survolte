@@ -3,22 +3,25 @@ import * as T from 'three';
 const standard = (color, roughness, metalness = 0) =>
   new T.MeshStandardMaterial({ color, roughness, metalness, side: T.DoubleSide });
 const paint = new T.MeshPhysicalMaterial({
-  color: 0xb0b3bb, metalness: 0.76, roughness: 0.26, clearcoat: 0.78,
-  clearcoatRoughness: 0.22, envMapIntensity: 1.32, side: T.DoubleSide,
+  color: 0xb3b7be, metalness: 0.78, roughness: 0.235, clearcoat: 0.78,
+  clearcoatRoughness: 0.16, envMapIntensity: 1.40, side: T.DoubleSide,
 });
 const paintLow = paint.clone();
 paintLow.color.setHex(0x858b96);
 const carbon = standard(0x11151b, 0.42, 0.26);
 const grille = standard(0x06080b, 0.76);
 const brightMetal = standard(0x9fa8b1, 0.29, 0.85);
+const machined = standard(0xc9ccd0, 0.29, 0.79);
 const darkMetal = standard(0x343a49, 0.36, 0.71);
 const rubber = standard(0x15171b, 0.88);
 const glass = new T.MeshPhysicalMaterial({
-  color: 0x1a202a, metalness: 0.43, roughness: 0.16,
-  clearcoat: 1, clearcoatRoughness: 0.14, envMapIntensity: 0.77, side: T.DoubleSide,
+  color: 0x11161d, metalness: 0.42, roughness: 0.135,
+  clearcoat: 1, clearcoatRoughness: 0.11, envMapIntensity: 0.68, side: T.DoubleSide,
 });
 const seat = standard(0x28242a, 0.78);
 const warmTrim = standard(0x6f372a, 0.54);
+const brake = standard(0x7a4d36, 0.60, 0.35);
+const optic = standard(0x456273, 0.14, 0.48);
 const whiteLamp = new T.MeshStandardMaterial({
   color: 0xe6f1ff, emissive: 0xb9dfff, emissiveIntensity: 1.75, side: T.DoubleSide,
 });
@@ -91,14 +94,53 @@ const sections = [
   [2.18, 1.015, 0.885, 0.400], [2.35, 0.990, 0.840, 0.490],
 ];
 
-function crossSection(z) {
-  const far = sections.findIndex(([position]) => position >= z);
-  if (far === 0) return sections[0].slice(1);
-  if (far < 0) return sections.at(-1).slice(1);
-  const a = sections[far - 1];
-  const b = sections[far];
+function sampleProfile(profile, z) {
+  const far = profile.findIndex(([position]) => position >= z);
+  if (far === 0) return profile[0].slice(1);
+  if (far < 0) return profile.at(-1).slice(1);
+  const a = profile[far - 1];
+  const b = profile[far];
+  const before = profile[Math.max(far - 2, 0)];
+  const after = profile[Math.min(profile.length - 1, far + 1)];
   const ratio = (z - a[0]) / (b[0] - a[0]);
-  return a.slice(1).map((value, i) => T.MathUtils.lerp(value, b[i + 1], ratio));
+  const time2 = ratio * ratio;
+  const time3 = time2 * ratio;
+  const span = b[0] - a[0];
+  return a.slice(1).map((value, i) => {
+    const index = i + 1;
+    const startTangent = (b[index] - before[index]) * span / (b[0] - before[0]);
+    const endTangent = (after[index] - value) * span / (after[0] - a[0]);
+    return (2 * time3 - 3 * time2 + 1) * value + (time3 - 2 * time2 + ratio) * startTangent
+      + (-2 * time3 + 3 * time2) * b[index] + (time3 - time2) * endTangent;
+  });
+}
+
+function crossSection(z) {
+  return sampleProfile(sections, z);
+}
+
+function surface(group, material, start, end, rows, columns, points, reverse = false) {
+  const positions = [];
+  const indices = [];
+  for (let row = 0; row <= rows; row++) {
+    const z = T.MathUtils.lerp(start, end, row / rows);
+    for (let column = 0; column <= columns; column++) positions.push(...points(z, column / columns));
+  }
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const a = row * (columns + 1) + column;
+      const b = a + 1;
+      const c = a + columns + 1;
+      const d = c + 1;
+      if (reverse) indices.push(a, c, b, b, c, d);
+      else indices.push(a, b, c, b, d, c);
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return mesh(group, geometry, material);
 }
 
 function wheelArch(z) {
@@ -109,32 +151,46 @@ function wheelArch(z) {
 
 function sidePoint(z, sign, fraction) {
   const [x, shoulder, rocker] = crossSection(z);
-  return [sign * (x - fraction * 0.075), T.MathUtils.lerp(shoulder, rocker, fraction), z];
+  return [sign * (x - fraction * 0.075 + 0.014 * Math.sin(fraction * Math.PI)),
+    T.MathUtils.lerp(shoulder, rocker, fraction), z];
 }
 
 function bodySide(group, sign, start, end, door = false) {
-  const segments = Math.ceil((end - start) / 0.037);
-  const positions = [];
-  const below = (z) => {
-    const [x, shoulder, rocker] = crossSection(z);
+  const part = surface(group, paint, start, end, Math.ceil((end - start) / 0.019), 5, (z, fraction) => {
+    const [, shoulder, rocker] = crossSection(z);
     const y = Math.min(shoulder - 0.009, Math.max(rocker, wheelArch(z)));
-    return [sign * (x - (shoulder - y) / (shoulder - rocker) * 0.075), y, z];
-  };
-  for (let i = 0; i < segments; i++) {
-    const z = T.MathUtils.lerp(start, end, i / segments);
-    const zNext = T.MathUtils.lerp(start, end, (i + 1) / segments);
-    const top = sidePoint(z, sign, 0);
-    const topNext = sidePoint(zNext, sign, 0);
-    const bottom = below(z);
-    const bottomNext = below(zNext);
-    if (sign > 0) positions.push(...top, ...topNext, ...bottom, ...bottom, ...topNext, ...bottomNext);
-    else positions.push(...top, ...bottom, ...topNext, ...bottom, ...bottomNext, ...topNext);
-  }
-  const geometry = new T.BufferGeometry();
-  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
-  geometry.computeVertexNormals();
-  const part = mesh(group, geometry, paint);
+    return sidePoint(z, sign, fraction * (shoulder - y) / (shoulder - rocker));
+  }, sign > 0);
   if (door) part.name = 'Panneau extérieur';
+}
+
+const hoodProfile = [[-2.397, .687, .446], [-2.23, .625, .497], [-2.03, .549, .578],
+  [-1.79, .493, .643], [-1.60, .478, .696], [-1.25, .520, .750], [-.924, .553, .778]];
+
+function frontShoulder(z, across, sign) {
+  const [width, height] = sampleProfile(hoodProfile, z);
+  const [outside, shoulder] = crossSection(z);
+  const bulge = 0.048 * Math.exp(-(((z + 1.58) / 0.42) ** 2));
+  return [sign * T.MathUtils.lerp(width, outside, across),
+    T.MathUtils.lerp(height, shoulder, across) + bulge * Math.sin(Math.PI * across), z];
+}
+
+function headlamp(group, sign) {
+  const base = [[-2.298, 0.09], [-2.043, 0.09], [-2.194, 0.89]];
+  const center = [-2.181, 0.36];
+  const lens = (material, scale, lift) => {
+    surface(group, material, 0, .997, 10, 9, (height, width) => {
+      const left = base[0].map((v, j) => T.MathUtils.lerp(v, base[1][j], height));
+      const right = base[2].map((v, j) => T.MathUtils.lerp(v, base[1][j], height));
+      const [z, across] = left.map((v, j) => T.MathUtils.lerp(center[j], T.MathUtils.lerp(v, right[j], width), scale));
+      const point = frontShoulder(z, across, sign);
+      point[1] += lift;
+      return point;
+    }, sign > 0);
+  };
+  lens(carbon, 1, 0.005);
+  lens(optic, 0.81, 0.008);
+  lens(whiteLamp, 0.61, 0.012);
 }
 
 function makeWheel(parent, x, z) {
@@ -160,21 +216,30 @@ function makeWheel(parent, x, z) {
   }
 
   cylinder(0.273, 0.090, 0.09, carbon);
-  cylinder(0.246, 0.012, 0.110, brightMetal);
+  cylinder(0.244, 0.010, 0.099, darkMetal);
   cylinder(0.103, 0.018, 0.135, darkMetal);
   cylinder(0.054, 0.022, 0.152, carbon);
-  const lip = mesh(roll, new T.TorusGeometry(0.268, 0.011, 6, 32), darkMetal);
+  const lip = mesh(roll, new T.TorusGeometry(0.277, 0.009, 8, 44), brightMetal);
   lip.rotation.y = Math.PI / 2;
   lip.position.x = sign * 0.141;
   for (let i = 0; i < 5; i++) {
     const angle = i * Math.PI * 2 / 5;
     const at = (radius, delta = 0, xOffset = 0.153) =>
       [sign * xOffset, Math.cos(angle + delta) * radius, Math.sin(angle + delta) * radius];
-    panel(roll, darkMetal, [at(0.072, -0.52), at(0.269, -0.143), at(0.267, 0.145), at(0.099, 0.48)]);
-    panel(roll, brightMetal, [at(0.078, -0.46, 0.155), at(0.267, -0.137, 0.155), at(0.26, -0.034, 0.155), at(0.09, 0.04, 0.155)]);
+    const face = [at(0.084, -0.60), at(0.277, -0.26), at(0.277, 0.178), at(0.104, 0.56)];
+    const inner = face.map(([x, y, z]) => [x - sign * 0.034, y, z]);
+    panel(roll, darkMetal, face);
+    face.forEach((point, index) => {
+      const next = (index + 1) % face.length;
+      panel(roll, darkMetal, [point, face[next], inner[next], inner[index]]);
+    });
+    panel(roll, machined, [at(0.089, -0.53, 0.156), at(0.270, -0.236, 0.156),
+      at(0.271, 0.011, 0.156), at(0.105, 0.22, 0.156)]);
     const lug = mesh(roll, new T.SphereGeometry(0.012, 6, 4), brightMetal);
     lug.position.fromArray(at(0.066, 0.62, 0.152));
   }
+  const caliper = box(wheel, brake, sign * 0.111, -0.086, 0.175, 0.061, 0.101, 0.159);
+  caliper.rotation.x = -0.44;
   return { wheel, roll };
 }
 
@@ -194,15 +259,25 @@ export function createRoadster() {
     box(shell, carbon, 0, 0.233 + i * 0.040, -2.394, 1.36, 0.011, 0.024);
   }
   panel(shell, carbon, [[-0.935, 0.15, -2.36], [-0.79, 0.146, -2.476], [0.79, 0.146, -2.476], [0.935, 0.15, -2.36]]);
-  panel(shell, paint, [[-0.687, 0.446, -2.397], [0.687, 0.446, -2.397], [0.471, 0.694, -1.607], [-0.471, 0.694, -1.607]]);
-  panel(shell, paint, [[-0.471, 0.694, -1.607], [0.471, 0.694, -1.607], [0.553, 0.778, -0.924], [-0.553, 0.778, -0.924]]);
+  surface(shell, paint, -2.397, -.924, 36, 18, (z, fraction) => {
+    const [width, height] = sampleProfile(hoodProfile, z);
+    return [(fraction * 2 - 1) * width, height + .014 * Math.sin(Math.PI * fraction), z];
+  }, true);
   rod(shell, brightMetal, 0.005, [-0.681, 0.450, -2.400], [0.681, 0.450, -2.400]);
 
-  const screen = [[-0.670, 0.787, -0.963], [0.670, 0.787, -0.963], [0.590, 1.162, -0.082], [0.493, 1.218, 0.157],
-    [-0.493, 1.218, 0.157], [-0.590, 1.162, -0.082]];
-  panel(shell, glass, screen);
-  panel(shell, paint, [[-0.493, 1.218, 0.157], [0.493, 1.218, 0.157], [0.540, 1.213, 0.572], [0.550, 1.184, 0.959],
-    [-0.550, 1.184, 0.959], [-0.540, 1.213, 0.572]]);
+  const canopy = [[-.958, .671, .786], [-.63, .645, .923], [-.29, .612, 1.089], [-.082, .587, 1.162],
+    [.157, .508, 1.218], [.572, .540, 1.212], [.959, .550, 1.184]];
+  surface(shell, glass, -.958, .959, 36, 18, (z, fraction) => {
+    const [width, height] = sampleProfile(canopy, z);
+    return [(fraction * 2 - 1) * width, height + .035 * Math.sin(fraction * Math.PI), z];
+  }, true);
+  panel(shell, paint, [[-.671, .785, -.958], [.671, .785, -.958], [.553, .778, -.924], [-.553, .778, -.924]]);
+  for (const sign of [-1, 1]) {
+    for (let i = 1; i < canopy.length; i++) {
+      const [a, b] = [canopy[i - 1], canopy[i]];
+      rod(shell, machined, 0.008, [sign * a[1], a[2], a[0]], [sign * b[1], b[2], b[0]]);
+    }
+  }
   panel(shell, glass, [[-0.550, 1.184, 0.959], [0.550, 1.184, 0.959], [0.519, 1.115, 1.409],
     [0.371, 0.944, 1.944], [-0.371, 0.944, 1.944], [-0.519, 1.115, 1.409]]);
   panel(shell, paint, [[-0.371, 0.944, 1.944], [0.371, 0.944, 1.944], [0.990, 0.840, 2.35], [-0.990, 0.840, 2.35]]);
@@ -244,21 +319,10 @@ export function createRoadster() {
     const side = (x, y, z) => [x * sign, y, z];
     bodySide(shell, sign, -2.39, -0.976);
     bodySide(shell, sign, 0.629, 2.35);
-    const fender = [
-      sidePoint(-2.39, sign, 0), sidePoint(-2.27, sign, 0), sidePoint(-2.03, sign, 0),
-      sidePoint(-1.79, sign, 0), sidePoint(-1.54, sign, 0), sidePoint(-1.28, sign, 0),
-      sidePoint(-0.974, sign, 0), side(0.670, 0.787, -0.963), side(0.553, 0.778, -0.924),
-      side(0.471, 0.694, -1.607), side(0.687, 0.446, -2.397),
-    ];
-    const crease = side(0.770, 0.750, -1.637);
-    for (let i = 0; i < fender.length; i++) {
-      panel(shell, paint, [crease, fender[i], fender[(i + 1) % fender.length]]);
-    }
+    surface(shell, paint, -2.397, -.968, 39, 12, (z, across) => frontShoulder(z, across, sign), sign > 0);
     panel(shell, paint, [side(0.687, 0.446, -2.397), side(0.885, 0.452, -2.39),
       side(0.920, 0.203, -2.385), side(0.706, 0.205, -2.397)]);
-    const light = [side(0.686, 0.479, -2.325), side(0.588, 0.596, -1.972), side(0.915, 0.531, -2.215)];
-    panel(shell, carbon, light.map(([x, y, z], i) => [x + sign * (i === 2 ? 0.01 : -0.005), y + 0.008, z]));
-    panel(shell, whiteLamp, [side(0.698, 0.490, -2.314), side(0.657, 0.573, -2.037), side(0.852, 0.547, -2.218)]);
+    headlamp(shell, sign);
     box(shell, grille, sign * 1.007, 0.719, -1.164, 0.022, 0.035, 0.205);
     box(shell, orangeLamp, sign * 1.021, 0.726, -1.221, 0.012, 0.009, 0.081);
 
@@ -301,11 +365,18 @@ export function createRoadster() {
     mirrorCase.scale.set(0.126, 0.029, 0.088);
     box(mirror, darkMetal, sign * 0.015, 0.001, 0.058, 0.166, 0.037, 0.025);
 
-    const seatBase = box(shell, seat, sign * 0.37, 0.354, 0.254, 0.429, 0.144, 0.548);
+    const cushion = new T.SphereGeometry(1, 18, 10);
+    const seatBase = mesh(shell, cushion, seat);
+    seatBase.position.set(sign * 0.37, .354, .23);
+    seatBase.scale.set(.226, .095, .292);
     seatBase.rotation.x = -0.11;
-    const back = box(shell, seat, sign * 0.37, 0.641, 0.555, 0.407, 0.522, 0.161);
+    const back = mesh(shell, cushion, seat);
+    back.position.set(sign * .37, .641, .531);
+    back.scale.set(.212, .283, .103);
     back.rotation.x = -0.21;
-    const headrest = box(shell, warmTrim, sign * 0.37, 0.862, 0.61, 0.205, 0.146, 0.112);
+    const headrest = mesh(shell, cushion, warmTrim);
+    headrest.position.set(sign * .37, .876, .595);
+    headrest.scale.set(.116, .097, .068);
     headrest.rotation.x = -0.21;
     wheels.push(...wheelCenters.map((z) => makeWheel(root, sign * 0.876, z)));
   }

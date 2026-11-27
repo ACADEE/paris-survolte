@@ -34,6 +34,8 @@ const recess = matte(0x1f2026);
 const pane = [lit(0xc28853, 0.26), lit(0x374757, 0.035), lit(0x6b5346, 0.05), lit(0xe6a063, 0.61)];
 const curb = matte(0x8c857d);
 const sidewalk = matte(0x625a55);
+const square = matte(0x474747);
+const quayStone = matte(0x86786a);
 const marking = matte(0xa8a39a);
 const foliage = [0x323e32, 0x252f2b, 0x45513d].map(matte);
 const wood = matte(0x54443a);
@@ -124,6 +126,39 @@ function cityAssets() {
   const labels = [['CAFÉ DE PARIS', '#3d2722'], ['BRASSERIE', '#263534'], ['LE COMPTOIR', '#40352a'], ['HÔTEL', '#3b2d2d']];
   return {
     asphalt: asphaltMaterial(),
+    water: new T.ShaderMaterial({
+      uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { travel: { value: 0 } }]),
+      fog: true,
+      vertexShader: `
+        varying vec3 vWorld;
+        #include <fog_pars_vertex>
+        void main() {
+          vec4 local = instanceMatrix * vec4(position, 1.0);
+          vWorld = (modelMatrix * local).xyz;
+          vec4 mvPosition = modelViewMatrix * local;
+          gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vWorld;
+        uniform float travel;
+        #include <fog_pars_fragment>
+        void main() {
+          float z = vWorld.z - travel;
+          float x = vWorld.x;
+          float chop = sin(z * 2.3 + sin(x * 0.73 + z * 0.31) * 2.8);
+          chop += sin(z * 5.8 - x * 0.42) * 0.39;
+          float glint = pow(clamp(chop * 0.30 + 0.35, 0.0, 1.0), 3.6);
+          float ripple = 0.45 + 0.55 * sin(x * 0.065 + sin(z * 0.29) * 0.27);
+          vec3 color = vec3(0.012, 0.027, 0.042) + vec3(0.047, 0.074, 0.105) * glint * ripple;
+          color += vec3(0.09, 0.045, 0.019) * glint * pow(max(0.0, sin(z * 0.155)), 6.0);
+          gl_FragColor = vec4(color, 1.0);
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+        }
+      `,
+    }),
     pools: new T.MeshBasicMaterial({
       map: lightPoolMap(), transparent: true, depthWrite: false, blending: T.AdditiveBlending,
       color: 0xb0794e, opacity: 0.47,
@@ -134,8 +169,10 @@ function cityAssets() {
 
 function buildBlock(index, assets) {
   const group = new T.Group();
-  const buildings = new T.Group();
-  group.add(buildings);
+  const buildings = [new T.Group(), new T.Group()];
+  const river = new T.Group();
+  const verge = new T.Group();
+  group.add(...buildings, river, verge);
   const next = random(332 + index * 35);
   const batches = new Map();
   const object = new T.Object3D();
@@ -165,12 +202,26 @@ function buildBlock(index, assets) {
     }
   }
 
+  destination = river;
+  instance(quad, assets.water, 39.1, -1.43, 0, 50.5, BLOCK + 0.04, 1, -Math.PI / 2);
+  box(quayStone, 14.18, -0.68, 0, 0.60, 1.55, BLOCK);
+  box(square, 76, -0.20, 0, 25, 0.31, BLOCK);
+  box(quayStone, 14.05, 0.47, 0, 0.21, 0.12, BLOCK);
+  for (let z = -16.6; z < 17; z += 2.5) {
+    box(quayStone, 14.05, 0.28, z, 0.37, 0.56, 0.22);
+    box(iron, 14.05, 0.22, z + 0.55, 0.052, 0.37, 0.052);
+    box(iron, 14.05, 0.22, z + 1.39, 0.052, 0.37, 0.052);
+  }
+  destination = verge;
+  box(square, 37.7, -0.36, 0, 47.0, 0.30, BLOCK);
+
   for (const side of [-1, 1]) {
     const x = (distance) => side * distance;
     destination = group;
     box(sidewalk, x(11.5), 0.035, 0, 5.4, 0.12, BLOCK);
     box(curb, x(8.9), 0.082, 0, 0.24, 0.164, BLOCK);
-    destination = buildings;
+    if (side < 0) box(square, -36.6, -0.36, 0, 45, 0.30, BLOCK);
+    destination = buildings[(side + 1) / 2];
 
     for (let blockHouse = 0; blockHouse < 2; blockHouse++) {
       const origin = blockHouse * 16.5 - 8.15;
@@ -292,7 +343,7 @@ function buildBlock(index, assets) {
     set.instanceMatrix.needsUpdate = true;
     destination.add(set);
   }
-  return { group, buildings };
+  return { group, buildings, river, verge };
 }
 
 export function createBoulevard(scene, count = 13) {
@@ -301,16 +352,20 @@ export function createBoulevard(scene, count = 13) {
   blocks.forEach(({ group }) => scene.add(group));
 
   return {
-    update(distance, display = false) {
-      blocks.forEach(({ group, buildings }, index) => {
+    hide() { blocks.forEach(({ group }) => { group.visible = false; }); },
+    update(distance, sceneryAt) {
+      assets.water.uniforms.travel.value = distance;
+      blocks.forEach(({ group, buildings, river, verge }, index) => {
         const cycleLength = count * BLOCK;
-        const progress = display ? 0 : distance % cycleLength;
+        const progress = distance % cycleLength;
         let z = (1 - index) * BLOCK + progress;
-        if (display) z = (4 - index) * BLOCK;
-        if (!display && z > BLOCK * 1.62) z -= cycleLength;
+        if (z > BLOCK * 1.62) z -= cycleLength;
         group.position.z = z;
-        group.visible = display ? z >= -34 && z <= 136 : z > -290;
-        buildings.visible = !display || index !== 4;
+        group.visible = z > -268;
+        const scenery = sceneryAt(distance - z);
+        buildings.forEach((side, index) => { side.visible = !scenery.open[index]; });
+        river.visible = scenery.river === 1;
+        verge.visible = !river.visible;
       });
     },
   };
@@ -321,6 +376,7 @@ export function createEiffel() {
   const main = lit(0x95735d, 0.21);
   const bracing = lit(0x806453, 0.23);
   const dazzling = lit(0xe6b286, 0.81);
+  const masonry = lit(0x83776a, 0.76);
   const lattice = new T.BoxGeometry(1, 1, 1);
   const up = new T.Vector3(0, 1, 0);
   const sets = new Map();
@@ -365,6 +421,13 @@ export function createEiffel() {
     for (const sign of [-1, 1]) {
       strut(point(-size / 2, y + 0.31, sign * size / 2), point(size / 2, y + 0.31, sign * size / 2), 0.075, dazzling);
       strut(point(sign * size / 2, y + 0.31, -size / 2), point(sign * size / 2, y + 0.31, size / 2), 0.075, dazzling);
+      for (let bay = 0; bay <= 12; bay++) {
+        const offset = (bay / 12 - 0.5) * size;
+        strut(point(offset, y + 0.36, sign * size / 2), point(offset, y + 0.83, sign * size / 2), 0.09);
+        strut(point(sign * size / 2, y + 0.36, offset), point(sign * size / 2, y + 0.83, offset), 0.09);
+      }
+      strut(point(-size / 2, y + 0.83, sign * size / 2), point(size / 2, y + 0.83, sign * size / 2), 0.12);
+      strut(point(sign * size / 2, y + 0.83, -size / 2), point(sign * size / 2, y + 0.83, size / 2), 0.12);
     }
   }
   for (const side of [-1, 1]) {
@@ -378,7 +441,17 @@ export function createEiffel() {
       strut(point(curveDepth(ay), ay, a), point(curveDepth(by), by, b), 0.42);
     }
   }
-  strut(point(0, 91, 0), point(0, 100, 0), 0.34, main);
+  for (const x of [-1, 1]) {
+    for (const z of [-1, 1]) {
+      const footing = new T.Mesh(lattice, masonry);
+      footing.position.set(x * 14.05, .39, z * 14.05);
+      footing.scale.set(3.95, .78, 3.95);
+      tower.add(footing);
+      strut(point(x * 1.03, 92.42, z * 1.03), point(x * .29, 95.3, z * .29), 0.16, main);
+    }
+  }
+  strut(point(0, 94.8, 0), point(0, 98.1, 0), 0.53, main);
+  strut(point(0, 98.1, 0), point(0, 100, 0), 0.20, main);
   for (const [material, matrices] of sets) {
     const batch = new T.InstancedMesh(lattice, material, matrices.length);
     matrices.forEach((matrix, index) => batch.setMatrixAt(index, matrix));
@@ -419,6 +492,7 @@ export function decorateSky(scene) {
   sky.renderOrder = -100;
   scene.add(sky);
   scene.fog = new T.FogExp2(0x514741, 0.0061);
+  return sky;
 }
 
 export function reflectionTexture() {

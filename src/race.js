@@ -2,6 +2,9 @@ export const EDGE = 7.62;
 export const COOLDOWN = 1.25;
 export const ROLL_TRIGGER = 0.31;
 export const ROLL_LENGTH = 0.79;
+export const FUEL_CAPACITY = 100;
+export const JUMP_FUEL = 24;
+export const ROLL_FUEL = 14;
 const GRAVITY = 12.85;
 const JUMP_SPEED = 10.9;
 const MAX_TURN_SPEED = 7.7;
@@ -16,9 +19,14 @@ const ease = (n, to, rate, dt) => to + (n - to) * Math.exp(-rate * dt);
 export function freshRun() {
   return {
     elapsed: 0, distance: 0, speed: START_SPEED,
-    x: 0, xSpeed: 0, y: 0, ySpeed: 0, jumpTime: 0, cooldown: 0,
+    x: 0, xSpeed: 0, y: 0, ySpeed: 0, jumpTime: 0, cooldown: 0, fuel: FUEL_CAPACITY,
     turn: 0, rollFrom: null, rollDirection: -1, lean: 0, roll: 0, pitch: 0, suspension: 0,
   };
+}
+
+export function refillJetpack(race) {
+  race.fuel = FUEL_CAPACITY;
+  race.cooldown = 0;
 }
 
 export function advanceRun(race, dt, controls) {
@@ -44,7 +52,8 @@ export function advanceRun(race, dt, controls) {
   race.cooldown = Math.max(0, race.cooldown - dt);
   race.suspension = ease(race.suspension, 0, 10.5, dt);
 
-  if (pressed && race.y === 0 && race.cooldown === 0) {
+  if (pressed && race.y === 0 && race.cooldown === 0 && race.fuel >= JUMP_FUEL) {
+    race.fuel -= JUMP_FUEL;
     race.ySpeed = JUMP_SPEED;
     race.jumpTime = 0;
     race.rollFrom = null;
@@ -54,7 +63,8 @@ export function advanceRun(race, dt, controls) {
     race.jumpTime += dt;
     race.ySpeed -= GRAVITY * dt;
     race.y += race.ySpeed * dt;
-    if (race.rollFrom === null && jumping && race.jumpTime >= ROLL_TRIGGER && race.jumpTime < 0.60) {
+    if (race.rollFrom === null && jumping && race.fuel >= ROLL_FUEL && race.jumpTime >= ROLL_TRIGGER && race.jumpTime < 0.60) {
+      race.fuel -= ROLL_FUEL;
       race.rollFrom = race.jumpTime;
       race.rollDirection = steering || race.turn || -1;
     }

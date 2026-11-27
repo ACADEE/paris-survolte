@@ -24,7 +24,7 @@
     <section id="menu" class="menu" aria-labelledby="title" hidden>
       <p class="location"><span></span> Paris after dark</p>
       <h1 id="title">PARIS <em>OVERDRIVE</em></h1>
-      <p class="pitch">Weave through traffic.<br>Survive as long as you can.</p>
+      <p class="pitch">Weave through traffic and collect rocket boosters.<br>Survive as long as you can.</p>
       <div class="menu-actions">
         <button id="start" class="action" type="button">Start race <span aria-hidden="true">↗</span></button>
         <a class="playlist-link score-link" href="#home-scores">High scores <span aria-hidden="true">↓</span></a>
@@ -60,9 +60,16 @@
         <div class="best">Best <b id="hud-record">00:00.00</b></div>
       </div>
       <button id="pause" class="text-button pause" type="button" aria-label="Pause race">Ⅱ</button>
+      <div class="route-chip">
+        <span id="route-district"></span>
+        <strong id="route-landmark" aria-live="polite"></strong>
+      </div>
       <div class="telemetry">
         <div class="speed"><strong id="speed">000</strong><span>km/h</span></div>
-        <div class="thrust"><div id="thrust-title">Thrusters ready</div><span><i id="thrust-charge"></i></span></div>
+        <div class="thrust">
+          <div class="fuel-label"><span id="thrust-title">Thrusters ready</span><b id="jetpack-fuel">100%</b></div>
+          <span><i id="thrust-charge"></i></span>
+        </div>
       </div>
       <div class="touch" aria-label="Touch controls">
         <div>

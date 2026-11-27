@@ -94,6 +94,7 @@ export function createEffects(scene, car) {
   const cold = color(0xc3d8ef);
   const dust = color(0xa39a98);
   const spark = color(0xff904a);
+  const refillTint = color(0x75f5ff);
   const position = new T.Vector3();
   const direction = new T.Vector3();
   const orientation = new T.Quaternion();
@@ -128,6 +129,16 @@ export function createEffects(scene, car) {
       for (let i = 0; i < 39; i++) {
         spawn(position, (Math.random() - 0.5) * 13, 1.2 + Math.random() * 4, Math.random() * 8 - 3,
           spark, 0.046, 0.20 + Math.random() * 0.68, 1, -8);
+      }
+    },
+    refill(x, y) {
+      for (let index = 0; index < 34; index++) {
+        const angle = index * Math.PI * 2 / 34;
+        const sideways = Math.cos(angle);
+        const along = Math.sin(angle);
+        position.set(x + 0.82 * sideways, y + 0.25 + Math.random() * 0.60, 0.82 * along);
+        spawn(position, sideways * 3.4, 0.85 + Math.random() * 2, along * 3.4,
+          refillTint, 0.10 + Math.random() * 0.15, 0.42 + Math.random() * 0.28, 0.9, -1.0);
       }
     },
     update(dt, time, power, speed) {
@@ -226,6 +237,20 @@ export function createAudio() {
     },
     hit(kind) {
       if (!enabled || context?.state !== 'running') return;
+      if (kind === 'boost') {
+        const tone = context.createOscillator();
+        const volume = context.createGain();
+        const time = context.currentTime;
+        tone.type = 'triangle';
+        tone.frequency.setValueAtTime(410, time);
+        tone.frequency.exponentialRampToValueAtTime(940, time + .19);
+        volume.gain.setValueAtTime(.24, time);
+        volume.gain.exponentialRampToValueAtTime(.001, time + .26);
+        tone.connect(volume).connect(master);
+        tone.start(time);
+        tone.stop(time + .27);
+        return;
+      }
       const duration = kind === 'impact' ? 0.39 : kind === 'jump' ? 0.46 : 0.16;
       const count = Math.floor(context.sampleRate * duration);
       const buffer = context.createBuffer(1, count, context.sampleRate);
