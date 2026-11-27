@@ -25,7 +25,10 @@
       <p class="location"><span></span> Paris after dark</p>
       <h1 id="title">PARIS <em>OVERDRIVE</em></h1>
       <p class="pitch">Weave through traffic.<br>Survive as long as you can.</p>
-      <button id="start" class="action" type="button">Start race <span aria-hidden="true">↗</span></button>
+      <div class="menu-actions">
+        <button id="start" class="action" type="button">Start race <span aria-hidden="true">↗</span></button>
+        <a class="playlist-link score-link" href="#home-scores">High scores <span aria-hidden="true">↓</span></a>
+      </div>
     </section>
 
     <div id="menu-footer" class="menu-footer" hidden>
@@ -35,8 +38,11 @@
         <div class="key-set"><span><kbd>Space</kbd><span class="hold">Hold</span></span><small>360° barrel roll</small></div>
       </div>
       <div class="swipe-guide">
-        <div class="key-set"><span aria-hidden="true"><kbd>←</kbd><kbd>→</kbd></span><small>Swipe to steer</small></div>
-        <div class="key-set"><span aria-hidden="true"><kbd>↑</kbd></span><small>Swipe up to jump</small></div>
+        <div class="swipe-items">
+          <div class="key-set"><span aria-hidden="true"><kbd>←</kbd><kbd>→</kbd></span><small>Swipe to steer</small></div>
+          <div class="key-set"><span aria-hidden="true"><kbd>↑</kbd></span><small>Swipe up to jump</small></div>
+        </div>
+        <small class="roll-hint">Hold Jump to roll</small>
       </div>
       <div class="footer-links">
         <a class="sponsor" href="https://acadee.fr/" target="_blank" rel="noopener noreferrer">
@@ -63,7 +69,9 @@
           <button type="button" data-control="ArrowLeft" aria-label="Steer left">←</button>
           <button type="button" data-control="ArrowRight" aria-label="Steer right">→</button>
         </div>
-        <button type="button" data-control="Space" aria-label="Jump or hold for a barrel roll">Jump</button>
+        <button class="jump-button" type="button" data-control="Space" aria-label="Jump. Hold for a 360-degree barrel roll.">
+          Jump <small>Hold to roll</small>
+        </button>
       </div>
     </section>
 
@@ -76,6 +84,22 @@
         <div><span>Survival time</span><strong id="result-time"></strong></div>
         <div><span>Personal best</span><strong id="result-record"></strong></div>
       </div>
+      <section id="crash-scores" class="scoreboard" data-leaderboard aria-labelledby="crash-score-title" hidden>
+        <div class="score-heading"><h3 id="crash-score-title">Top 5</h3><span class="score-scope" hidden>Local</span></div>
+        <table aria-label="Top five scores" hidden>
+          <thead><tr><th scope="col">Rank</th><th scope="col">Driver</th><th scope="col">Time</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="score-status" role="status">Loading scores…</p>
+        <form id="score-form" class="score-form" hidden>
+          <label for="score-name">New high score. Enter your name.</label>
+          <div class="score-fields">
+            <input id="score-name" name="name" type="text" autocomplete="nickname" maxlength="24" aria-describedby="score-message" required>
+            <button class="text-button" type="submit">Save score</button>
+          </div>
+        </form>
+        <p id="score-message" class="score-status" role="status" hidden></p>
+      </section>
       <div class="dialog-actions">
         <button id="primary" class="action" type="button"><span id="primary-label"></span><span aria-hidden="true">↗</span></button>
         <button id="back" class="text-button" type="button">Main menu</button>
@@ -84,6 +108,18 @@
 
     <p id="loading" class="loading" role="status">Loading the 3D game…</p>
   </main>
+  <section id="home-scores" class="home-scores scoreboard" data-leaderboard aria-labelledby="home-score-title" hidden>
+    <div class="score-heading">
+      <h2 id="home-score-title">Top 5</h2>
+      <span class="score-scope" hidden>Local</span>
+      <a class="playlist-link score-link" href="#game">Back to the game <span aria-hidden="true">↑</span></a>
+    </div>
+    <table aria-label="Top five scores" hidden>
+      <thead><tr><th scope="col">Rank</th><th scope="col">Driver</th><th scope="col">Time</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="score-status" role="status">Loading scores…</p>
+  </section>
   <footer id="soundtrack" class="soundtrack" aria-labelledby="soundtrack-title">
     <div class="soundtrack-inner">
       <div class="soundtrack-heading">

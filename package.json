@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/game.js --bundle --minify --format=iife --outfile=assets/paris-survolte.js"
+    "build": "esbuild src/game.js --bundle --minify --format=iife --outfile=assets/paris-survolte.js",
+    "build:site": "npm run build && node scripts/prepare-site.mjs"
   },
   "dependencies": {
+    "@netlify/blobs": "11.1.12",
     "three": "0.183.2"
   },
   "devDependencies": {

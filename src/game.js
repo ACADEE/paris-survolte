@@ -5,13 +5,15 @@ import { makeTraffic } from './traffic.js';
 import { createAudio, createEffects } from './effects.js';
 import { freshRun, advanceRun, hitsTraffic, thrustPower, COOLDOWN, EDGE } from './race.js';
 import { createSoundtrack } from './soundtrack.js';
+import { createLeaderboard } from './leaderboard.js';
+import { formatScore } from './scores.js';
 
 const element = (id) => document.getElementById(id);
 const ui = Object.fromEntries([
   'game', 'world', 'loading', 'menu', 'menu-footer', 'menu-record', 'start', 'sound', 'sound-label',
   'hud', 'timer', 'hud-record', 'pause', 'speed', 'thrust-title', 'thrust-charge', 'countdown',
   'trick', 'dialog', 'dialog-label', 'dialog-title', 'results', 'result-time', 'result-record',
-  'primary', 'primary-label', 'back', 'impact',
+  'primary', 'primary-label', 'back', 'impact', 'home-scores', 'crash-scores',
 ].map((id) => [id, element(id)]));
 const audio = createAudio();
 const soundcloudFrame = element('soundcloud-player');
@@ -42,9 +44,7 @@ const lerp = T.MathUtils.lerp;
 const smoothstep = T.MathUtils.smoothstep;
 
 function format(seconds) {
-  const time = Math.max(0, Math.floor(seconds * 100));
-  const pad = (n) => String(n).padStart(2, '0');
-  return pad(Math.floor(time / 6000)) + ':' + pad(Math.floor(time / 100) % 60) + '.' + pad(time % 100);
+  return formatScore(Math.max(0, Math.floor(seconds * 100)));
 }
 
 function readBest() {
@@ -109,6 +109,7 @@ function boot() {
   scene.add(shadow);
   const effects = createEffects(scene, car);
   const traffic = makeTraffic(scene);
+  const leaderboard = createLeaderboard(ui.primary);
   let state = 'menu';
   let pausedState = 'running';
   let best = readBest();
@@ -149,9 +150,12 @@ function boot() {
   }
 
   function stateTo(next) {
+    if (state === 'crashed' && next !== 'crashed') leaderboard.clearResult();
     state = next;
     ui.game.dataset.state = next;
     ui.menu.hidden = ui['menu-footer'].hidden = next !== 'menu';
+    ui['home-scores'].hidden = next !== 'menu';
+    ui['crash-scores'].hidden = next !== 'crashed';
     ui.hud.hidden = !['countdown', 'running', 'paused', 'crashed'].includes(next);
     ui.dialog.hidden = !['paused', 'crashed'].includes(next);
     ui.countdown.hidden = next !== 'countdown';
@@ -201,6 +205,7 @@ function boot() {
     race.speed = 0;
     syncBest();
     stateTo('crashed');
+    leaderboard.showResult(Math.floor(race.elapsed * 100));
     ui.primary.focus();
   }
 
@@ -229,6 +234,7 @@ function boot() {
     scene.fog.density = 0.007;
     syncBest();
     stateTo('menu');
+    void leaderboard.refresh();
     if (reset) ui.start.focus();
   }
 
