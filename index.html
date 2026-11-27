@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e12">
+  <meta name="description" content="A 3D survival racer set in Paris after dark. Dodge traffic and beat your personal best.">
+  <title>Paris Overdrive</title>
+  <link rel="stylesheet" href="style.css">
+  <script id="soundcloud-api" src="https://w.soundcloud.com/player/api.js" async></script>
+  <script src="assets/paris-survolte.js" defer></script>
+</head>
+<body>
+  <main id="game" data-state="loading" aria-label="Paris Overdrive">
+    <canvas id="world" aria-label="Paris Overdrive 3D scene"></canvas>
+    <div class="shade" aria-hidden="true"></div>
+    <div class="impact" id="impact" aria-hidden="true"></div>
+    <header class="topbar">
+      <div class="wordmark"><span class="brand-mark" aria-hidden="true"></span><span>PARIS<br>OVERDRIVE</span></div>
+      <button id="sound" class="text-button" type="button" aria-pressed="true"><span class="sound-mark" aria-hidden="true">▂▅▃</span><span id="sound-label">Sound on</span></button>
+    </header>
+
+    <section id="menu" class="menu" aria-labelledby="title" hidden>
+      <p class="location"><span></span> Paris after dark</p>
+      <h1 id="title">PARIS <em>OVERDRIVE</em></h1>
+      <p class="pitch">Weave through traffic.<br>Survive as long as you can.</p>
+      <button id="start" class="action" type="button">Start race <span aria-hidden="true">↗</span></button>
+    </section>
+
+    <div id="menu-footer" class="menu-footer" hidden>
+      <div class="key-guide">
+        <div class="key-set"><span><kbd>←</kbd><kbd>→</kbd></span><small>Steer</small></div>
+        <div class="key-set"><span><kbd>Space</kbd></span><small>Jump</small></div>
+        <div class="key-set"><span><kbd>Space</kbd><span class="hold">Hold</span></span><small>360° barrel roll</small></div>
+      </div>
+      <div class="footer-links">
+        <a class="sponsor" href="https://acadee.fr/" target="_blank" rel="noopener noreferrer">
+          <span>This game is brought to you by <strong>ACADEE</strong></span>
+          <span class="sponsor-logo"><img src="assets/acadee-logo.png" width="604" height="403" alt=""></span>
+        </a>
+        <a id="open-soundtrack" class="playlist-link" href="#soundtrack">Playlist <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="record"><span>Personal best</span><strong id="menu-record">00:00.00</strong></div>
+    </div>
+
+    <section id="hud" class="hud" aria-label="Race timer and controls" hidden>
+      <div class="race-time">
+        <span>Survival time</span><div id="timer" role="timer" aria-label="Survival time">00:00<span>.00</span></div>
+        <div class="best">Best <b id="hud-record">00:00.00</b></div>
+      </div>
+      <button id="pause" class="text-button pause" type="button" aria-label="Pause race">Ⅱ</button>
+      <div class="telemetry">
+        <div class="speed"><strong id="speed">000</strong><span>km/h</span></div>
+        <div class="thrust"><div id="thrust-title">Thrusters ready</div><span><i id="thrust-charge"></i></span></div>
+      </div>
+      <div class="touch" aria-label="Touch controls">
+        <div>
+          <button type="button" data-control="ArrowLeft" aria-label="Steer left">←</button>
+          <button type="button" data-control="ArrowRight" aria-label="Steer right">→</button>
+        </div>
+        <button type="button" data-control="Space" aria-label="Jump or hold for a barrel roll">Jump</button>
+      </div>
+    </section>
+
+    <div id="countdown" class="countdown" aria-live="polite" hidden></div>
+    <div id="trick" class="trick" role="status"></div>
+    <section id="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>
+      <p id="dialog-label" class="dialog-label"></p>
+      <h2 id="dialog-title"></h2>
+      <div id="results" class="results">
+        <div><span>Survival time</span><strong id="result-time"></strong></div>
+        <div><span>Personal best</span><strong id="result-record"></strong></div>
+      </div>
+      <div class="dialog-actions">
+        <button id="primary" class="action" type="button"><span id="primary-label"></span><span aria-hidden="true">↗</span></button>
+        <button id="back" class="text-button" type="button">Main menu</button>
+      </div>
+    </section>
+
+    <p id="loading" class="loading" role="status">Loading the 3D game…</p>
+  </main>
+  <footer id="soundtrack" class="soundtrack" aria-labelledby="soundtrack-title">
+    <div class="soundtrack-inner">
+      <div class="soundtrack-heading">
+        <h2 id="soundtrack-title">Eklektik Creations</h2>
+        <a class="playlist-link" href="#game">Back to the game <span aria-hidden="true">↑</span></a>
+      </div>
+      <iframe id="soundcloud-player" width="100%" height="300"
+        title="Eklektik Creations playlist by ACADEE Records on SoundCloud"
+        allow="autoplay; encrypted-media"
+        src="https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/playlists/soundcloud%253Aplaylists%253A2085585837&amp;color=%23ff5500&amp;auto_play=true&amp;hide_related=false&amp;show_comments=true&amp;show_user=true&amp;show_reposts=false&amp;show_teaser=true&amp;visual=true"></iframe>
+      <div class="soundtrack-credits">
+        <a href="https://soundcloud.com/julia-cadee" target="_blank" rel="noopener noreferrer">ACADEE Records</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://soundcloud.com/julia-cadee/sets/english-creation" target="_blank" rel="noopener noreferrer">Eklektik Creations</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,451 @@
+import * as T from 'three';
+import { createRoadster, poseDoors, poseWing } from './roadster.js';
+import { createBoulevard, createEiffel, decorateSky, makeShadow, reflectionTexture } from './paris.js';
+import { makeTraffic } from './traffic.js';
+import { createAudio, createEffects } from './effects.js';
+import { freshRun, advanceRun, hitsTraffic, thrustPower, COOLDOWN } from './race.js';
+import { createSoundtrack } from './soundtrack.js';
+
+const element = (id) => document.getElementById(id);
+const ui = Object.fromEntries([
+  'game', 'world', 'loading', 'menu', 'menu-footer', 'menu-record', 'start', 'sound', 'sound-label',
+  'hud', 'timer', 'hud-record', 'pause', 'speed', 'thrust-title', 'thrust-charge', 'countdown',
+  'trick', 'dialog', 'dialog-label', 'dialog-title', 'results', 'result-time', 'result-record',
+  'primary', 'primary-label', 'back', 'impact',
+].map((id) => [id, element(id)]));
+const audio = createAudio();
+const soundtrack = createSoundtrack(element('soundcloud-player'), element('soundcloud-api'));
+let soundOn = true;
+element('open-soundtrack').addEventListener('click', () => soundtrack.playOnStart());
+ui.sound.addEventListener('click', () => {
+  soundOn = !soundOn;
+  audio.set(soundOn);
+  soundtrack.set(soundOn);
+  ui.sound.setAttribute('aria-pressed', String(soundOn));
+  ui['sound-label'].textContent = soundOn ? 'Sound on' : 'Sound off';
+});
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const held = new Set();
+const controls = new Set(['ArrowLeft', 'ArrowRight', 'Space']);
+const STORAGE_KEY = 'paris-survolte-record-v1';
+const COUNTDOWN = 2.95;
+const STEP = 1 / 120;
+const clamp = T.MathUtils.clamp;
+const damp = T.MathUtils.damp;
+const lerp = T.MathUtils.lerp;
+const smoothstep = T.MathUtils.smoothstep;
+
+function format(seconds) {
+  const time = Math.max(0, Math.floor(seconds * 100));
+  const pad = (n) => String(n).padStart(2, '0');
+  return pad(Math.floor(time / 6000)) + ':' + pad(Math.floor(time / 100) % 60) + '.' + pad(time % 100);
+}
+
+function readBest() {
+  try {
+    const stored = Number(localStorage.getItem(STORAGE_KEY));
+    return Number.isFinite(stored) && stored > 0 ? stored : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function boot() {
+  let renderer;
+  try {
+    renderer = new T.WebGLRenderer({ canvas: ui.world, antialias: true, powerPreference: 'high-performance' });
+  } catch {
+    ui.loading.textContent = 'This game requires WebGL 2. Enable hardware acceleration in your browser.';
+    return;
+  }
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.19;
+  const nativeRatio = Math.min(window.devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.25 : 1.45);
+  renderer.setPixelRatio(nativeRatio);
+
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(41, 1, 0.12, 405);
+  decorateSky(scene);
+  scene.environment = reflectionTexture();
+  scene.environmentIntensity = 0.80;
+  const ambient = new T.HemisphereLight(0xb6c7eb, 0x544843, 1.74);
+  scene.add(ambient);
+  const moon = new T.DirectionalLight(0xb9d0ff, 2.36);
+  moon.position.set(-6, 11, -5);
+  scene.add(moon);
+  const sun = new T.DirectionalLight(0xffb17c, 1.46);
+  sun.position.set(8, 5, 7);
+  scene.add(sun);
+  const rim = new T.PointLight(0xe3eeff, 42, 15, 2);
+  rim.position.set(4.8, 3.7, -4);
+  scene.add(rim);
+  const tailGlow = new T.PointLight(0xff5e3d, 12, 9);
+  tailGlow.position.set(-2.4, 1.9, 3.0);
+  scene.add(tailGlow);
+
+  const boulevard = createBoulevard(scene, 13);
+  const eiffel = createEiffel();
+  scene.add(eiffel);
+  const plaza = new T.Mesh(new T.BoxGeometry(11.3, 0.12, 18), new T.MeshLambertMaterial({ color: 0x575052 }));
+  plaza.position.set(-19.13, 0.002, 12.6);
+  scene.add(plaza);
+  const car = createRoadster();
+  const lift = new T.Group();
+  const rollPivot = new T.Group();
+  rollPivot.position.y = 0.57;
+  car.root.position.y = -0.57;
+  rollPivot.add(car.root);
+  lift.add(rollPivot);
+  scene.add(lift);
+  const shadow = makeShadow(0.94);
+  shadow.scale.set(3.55, 5.77, 1);
+  scene.add(shadow);
+  const effects = createEffects(scene, car);
+  const traffic = makeTraffic(scene);
+  let state = 'menu';
+  let pausedState = 'running';
+  let best = readBest();
+  let race = freshRun();
+  let countdown = 0;
+  let menuTime = 0;
+  let frameTime = 0;
+  let accumulator = 0;
+  let crashTime = 0;
+  let trickTime = 0;
+  let cameraFollow = 0;
+  let airFollow = 0;
+  let wingOpening = 0;
+  let jumpPressed = false;
+  let lastReadout = '';
+  let lastRacingFrame = 0;
+  let frame = 0;
+  let width = 0;
+  let height = 0;
+  let phone = false;
+  let slowFrames = 0;
+  let lastDraw = 0;
+
+  function resize() {
+    width = ui.game.clientWidth;
+    height = ui.game.clientHeight;
+    phone = width / height < 0.98;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    effects.resize(height * renderer.getPixelRatio());
+  }
+
+  function syncBest() {
+    ['menu-record', 'hud-record', 'result-record'].forEach((id) => { ui[id].textContent = format(best); });
+  }
+
+  function stateTo(next) {
+    state = next;
+    ui.game.dataset.state = next;
+    ui.menu.hidden = ui['menu-footer'].hidden = next !== 'menu';
+    ui.hud.hidden = !['countdown', 'running', 'paused', 'crashed'].includes(next);
+    ui.dialog.hidden = !['paused', 'crashed'].includes(next);
+    ui.countdown.hidden = next !== 'countdown';
+    ui.pause.hidden = ['paused', 'crashed'].includes(next);
+    ui.menu.inert = next !== 'menu';
+    ui.hud.inert = next === 'crashed' || next === 'paused';
+  }
+
+  function resetReadout() {
+    lastReadout = '';
+    ui.timer.innerHTML = '00:00<span>.00</span>';
+    ui.speed.textContent = '000';
+    ui['thrust-title'].textContent = 'Thrusters ready';
+    ui['thrust-charge'].style.transform = 'scaleX(1)';
+    ui.trick.textContent = '';
+    ui.impact.classList.remove('flash');
+  }
+
+  function resetInputs() {
+    held.clear();
+    jumpPressed = false;
+  }
+
+  function finish() {
+    const newBest = race.elapsed > best;
+    if (newBest) {
+      best = race.elapsed;
+      try { localStorage.setItem(STORAGE_KEY, String(best)); } catch { /* Keep the current session's score. */ }
+    }
+    crashTime = 0;
+    ui.impact.classList.remove('flash');
+    void ui.impact.offsetWidth;
+    ui.impact.classList.add('flash');
+    ui['dialog-label'].textContent = newBest ? 'New personal best' : 'Race over';
+    ui['dialog-title'].textContent = 'Crash';
+    ui['primary-label'].textContent = 'Play again';
+    ui['result-time'].textContent = format(race.elapsed);
+    ui.results.hidden = false;
+    ui.trick.textContent = '';
+    effects.impact(race.x, race.y);
+    audio.hit('impact');
+    resetInputs();
+    race.speed = 0;
+    syncBest();
+    stateTo('crashed');
+    ui.primary.focus();
+  }
+
+  function menu(reset = true) {
+    resetInputs();
+    resetReadout();
+    effects.clear();
+    if (reset) menuTime = 0;
+    lift.position.set(0, 0, 0);
+    lift.rotation.set(0, 0, 0);
+    rollPivot.rotation.set(0, 0, 0);
+    car.shell.position.y = 0;
+    poseWing(car.wing, 0);
+    car.wheels.forEach(({ wheel, roll }) => {
+      wheel.rotation.y = 0;
+      roll.rotation.x = 0.19;
+    });
+    shadow.position.set(0, 0.014, 0);
+    shadow.scale.set(3.65, 6.01, 1);
+    shadow.material.opacity = 0.99;
+    boulevard.update(0, true);
+    eiffel.position.set(-15.63, 0.055, 12.7);
+    eiffel.rotation.y = 0.23;
+    plaza.visible = true;
+    traffic.vehicles.forEach(({ mesh }) => { mesh.visible = false; });
+    scene.fog.density = 0.007;
+    syncBest();
+    stateTo('menu');
+    if (reset) ui.start.focus();
+  }
+
+  function start() {
+    if (soundOn) {
+      audio.set(true);
+      soundtrack.playOnStart();
+    }
+    resetInputs();
+    resetReadout();
+    effects.clear();
+    poseDoors(car.doors, 0);
+    race = freshRun();
+    countdown = COUNTDOWN;
+    accumulator = 0;
+    cameraFollow = 0;
+    airFollow = 0;
+    wingOpening = 0;
+    trickTime = 0;
+    traffic.reset();
+    boulevard.update(0);
+    eiffel.position.set(12.8, 0, -197);
+    eiffel.scale.setScalar(0.61);
+    eiffel.rotation.y = -0.19;
+    plaza.visible = false;
+    scene.fog.density = 0.0055;
+    ui.countdown.textContent = '3';
+    stateTo('countdown');
+    ui.pause.focus({ preventScroll: true });
+    ui.pause.blur();
+  }
+
+  function pause() {
+    if (!['running', 'countdown'].includes(state)) return;
+    pausedState = state;
+    resetInputs();
+    ui['dialog-label'].textContent = 'Race paused';
+    ui['dialog-title'].textContent = 'Pause';
+    ui['primary-label'].textContent = 'Resume';
+    ui.results.hidden = true;
+    stateTo('paused');
+    ui.primary.focus();
+  }
+
+  function resume() {
+    resetInputs();
+    accumulator = 0;
+    stateTo(pausedState);
+    ui.primary.blur();
+  }
+
+  function readout() {
+    const text = format(race.elapsed);
+    if (text !== lastReadout) {
+      lastReadout = text;
+      const [clock, fractional] = text.split('.');
+      ui.timer.innerHTML = clock + '<span>.' + fractional + '</span>';
+    }
+    ui.speed.textContent = String(Math.round(race.speed * 3.6)).padStart(3, '0');
+    ui['thrust-charge'].style.transform = 'scaleX(' + (race.y > 0 ? 0 : 1 - race.cooldown / COOLDOWN) + ')';
+    const status = race.y > 0 ? 'Thrusters firing' : race.cooldown > 0 ? 'Recharging' : 'Thrusters ready';
+    if (ui['thrust-title'].textContent !== status) ui['thrust-title'].textContent = status;
+  }
+
+  function stepRace(dt) {
+    const steering = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
+    const events = advanceRun(race, dt, { steering, jumping: held.has('Space'), pressed: jumpPressed });
+    jumpPressed = false;
+    traffic.update(dt, race.speed, race.elapsed);
+    for (const event of events) {
+      if (event === 'jump') audio.hit('jump');
+      if (event === 'landing') {
+        audio.hit('landing');
+        effects.touchdown(race.x, 1);
+      }
+      if (event === 'roll') {
+        ui.trick.textContent = '360° barrel roll';
+        trickTime = 1.25;
+      }
+    }
+    if (trickTime > 0) {
+      trickTime -= dt;
+      if (trickTime <= 0) ui.trick.textContent = '';
+    }
+    if (traffic.vehicles.some((vehicle) => hitsTraffic(race, vehicle))) finish();
+  }
+
+  function menuScene(dt) {
+    menuTime += dt;
+    const doorMotion = 1 - smoothstep(menuTime, 1.08, 2.4);
+    poseDoors(car.doors, reduceMotion ? 0 : doorMotion);
+    camera.fov = phone ? 49 : 38;
+    const arc = reduceMotion ? 0 : 0.22 * Math.sin(Math.min(menuTime, 16) * 0.20);
+    const angle = 0.64 + arc * 0.37;
+    const radius = phone ? clamp(5.46 * height / width, 8.6, 14.2) : 8.40 + 1.1 * Math.max(0, 1.48 - width / height);
+    camera.position.set(Math.sin(angle) * radius, phone ? 1.85 : 1.77, -Math.cos(angle) * radius);
+    camera.lookAt(0, 0.75, 0);
+    camera.setViewOffset(width, height, (phone ? 0 : -0.185) * width, (phone ? -0.172 : -0.116) * height, width, height);
+    eiffel.scale.setScalar(phone ? 0.104 : 0.079);
+    rim.position.x = 4.8;
+    rim.intensity = 64;
+    tailGlow.position.x = -2.4;
+    tailGlow.intensity = 16;
+  }
+
+  function raceScene(dt) {
+    boulevard.update(race.distance);
+    const swing = state === 'crashed' ? Math.exp(-crashTime * 6) * Math.sin(crashTime * 23) * 0.19 : 0;
+    lift.position.set(race.x, race.y, 0);
+    car.shell.position.y = -race.suspension * 0.52;
+    wingOpening = damp(wingOpening, race.y > 0.16 ? 1 : 0, 7.4, dt);
+    poseWing(car.wing, wingOpening);
+    lift.rotation.y = -race.xSpeed * 0.022 + swing;
+    rollPivot.rotation.set(race.pitch + race.suspension * 0.67, 0, race.roll + race.lean);
+    car.wheels.forEach(({ wheel, roll }) => {
+      if (wheel.position.z < 0) wheel.rotation.y = -race.xSpeed * 0.025;
+      roll.rotation.x = -race.distance / 0.366;
+    });
+    shadow.position.x = race.x;
+    shadow.scale.set(3.6 + race.y * 0.36, 5.6 + race.y * 0.40, 1);
+    shadow.material.opacity = 0.86 / (1 + race.y * 0.49);
+    cameraFollow = damp(cameraFollow, race.x, 4.4, dt);
+    airFollow = damp(airFollow, race.y, 4.2, dt);
+    const launch = state === 'countdown' ? smoothstep(countdown, 0, COUNTDOWN) : 0;
+    const shake = reduceMotion ? 0 : swing;
+    camera.fov = phone ? 61 : 52;
+    camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    camera.position.set(cameraFollow * 0.60 + shake, 4.31 + airFollow * 0.43 + launch * 0.42, 8.65 + launch * 1.4);
+    camera.lookAt(cameraFollow * 0.40, 1.57 + airFollow * 0.52, -9.65);
+    rim.position.x = 4.8 + 0.7 * race.x;
+    rim.intensity = 27;
+    tailGlow.intensity = 11;
+    tailGlow.position.x = race.x;
+    eiffel.position.x = 10.4 + 5.4 * Math.sin(race.distance * 0.0028);
+    eiffel.position.z = -195 - 27 * Math.cos(race.distance * 0.003);
+    if (state !== 'paused') {
+      effects.update(dt, frameTime, state === 'running' ? thrustPower(race) : 0, race.speed);
+    }
+  }
+
+  function animate(now) {
+    if (lastRacingFrame === 0) lastRacingFrame = now;
+    const sinceFrame = (now - lastRacingFrame) / 1000;
+    const dt = Math.min(0.24, sinceFrame);
+    lastRacingFrame = now;
+    frameTime += dt;
+    if (state === 'menu') menuScene(dt);
+    else {
+      if (state === 'countdown') {
+        countdown -= dt;
+        ui.countdown.textContent = String(Math.max(1, Math.ceil(countdown)));
+        if (countdown <= 0) stateTo('running');
+      }
+      if (state === 'running') {
+        accumulator += dt;
+        while (accumulator >= STEP && state === 'running') {
+          stepRace(STEP);
+          accumulator -= STEP;
+        }
+        readout();
+      } else if (state === 'crashed') {
+        crashTime += dt;
+      }
+      raceScene(state === 'paused' ? 0 : dt);
+    }
+    audio.update(race.speed, state === 'running' || state === 'countdown');
+    if (state !== 'menu' || now - lastDraw > (menuTime < 2.45 ? 22 : 33)) {
+      slowFrames = sinceFrame > 0.052 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
+      if (slowFrames >= 11 && renderer.getPixelRatio() > 0.67) {
+        slowFrames = 0;
+        renderer.setPixelRatio(Math.max(0.65, renderer.getPixelRatio() * 0.79));
+        resize();
+      }
+      renderer.render(scene, camera);
+      lastDraw = now;
+    }
+    frame = requestAnimationFrame(animate);
+  }
+
+  function down(code) {
+    if (!['running', 'countdown'].includes(state)) return;
+    if (code === 'Space' && !held.has(code)) jumpPressed = true;
+    held.add(code);
+  }
+
+  window.addEventListener('keydown', (event) => {
+    if (event.code === 'Escape' && !event.repeat) {
+      if (state === 'paused') resume();
+      else pause();
+      return;
+    }
+    if (!controls.has(event.code) || !['running', 'countdown'].includes(state)) return;
+    if (event.target instanceof HTMLButtonElement && (event.target === ui.sound || event.target === ui.pause)) return;
+    event.preventDefault();
+    if (!event.repeat) down(event.code);
+  });
+  window.addEventListener('keyup', (event) => { held.delete(event.code); });
+  window.addEventListener('blur', () => { resetInputs(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+  document.querySelectorAll('[data-control]').forEach((button) => {
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      down(button.dataset.control);
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => {
+      button.addEventListener(name, () => { held.delete(button.dataset.control); });
+    });
+  });
+
+  ui.start.addEventListener('click', start);
+  ui.pause.addEventListener('click', pause);
+  ui.primary.addEventListener('click', () => { if (state === 'paused') resume(); else start(); });
+  ui.back.addEventListener('click', () => { menu(); });
+  ui.world.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    cancelAnimationFrame(frame);
+    pause();
+  });
+  ui.world.addEventListener('webglcontextrestored', () => {
+    lastRacingFrame = 0;
+    frame = requestAnimationFrame(animate);
+  });
+  window.addEventListener('resize', resize);
+  resize();
+  menu(false);
+  ui.loading.hidden = true;
+  frame = requestAnimationFrame(animate);
+}
+
+boot();
