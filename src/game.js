@@ -19,6 +19,7 @@ const ui = Object.fromEntries([
   'game', 'world', 'loading', 'menu', 'menu-footer', 'menu-record', 'start', 'sound', 'sound-label',
   'hud', 'timer', 'hud-record', 'pause', 'speed', 'thrust-title', 'thrust-charge', 'jetpack-fuel',
   'battery', 'battery-title', 'battery-level', 'battery-charge',
+  'race-notices', 'jetpack-warning', 'battery-warning', 'jump', 'jump-hint',
   'route-district', 'route-landmark', 'countdown',
   'trick', 'dialog', 'dialog-label', 'dialog-title', 'results', 'result-time', 'result-record',
   'primary', 'primary-label', 'back', 'impact', 'home-scores', 'crash-scores',
@@ -41,11 +42,13 @@ ui.sound.addEventListener('click', () => {
   ui['sound-label'].textContent = soundOn ? 'Sound on' : 'Sound off';
 });
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const touchControls = matchMedia('(pointer: coarse)');
 const held = new Set();
 const controls = new Set(['ArrowLeft', 'ArrowRight', 'Space']);
 const STORAGE_KEY = 'paris-survolte-record-v1';
 const COUNTDOWN = 2.95;
 const STEP = 1 / 120;
+const WARNING_TIME = 2.4;
 const clamp = T.MathUtils.clamp;
 const damp = T.MathUtils.damp;
 const lerp = T.MathUtils.lerp;
@@ -62,6 +65,12 @@ function readBest() {
   } catch {
     return 0;
   }
+}
+
+function jetpackCondition(fuel) {
+  if (fuel < JUMP_FUEL) return 'jetpack-empty';
+  if (fuel < JUMP_FUEL * 2) return 'jetpack-low';
+  return '';
 }
 
 function boot() {
@@ -142,6 +151,10 @@ function boot() {
   let slowFrames = 0;
   let lastDraw = 0;
   let lastStage = null;
+  const warnings = [ui['jetpack-warning'], ui['battery-warning']].map((element) => ({
+    element, title: element.querySelector('strong'), hint: element.querySelector('span'), kind: '', remaining: 0,
+  }));
+  const [jetpackWarning, batteryWarning] = warnings;
 
   function resize() {
     width = ui.game.clientWidth;
@@ -167,6 +180,7 @@ function boot() {
     ui.hud.hidden = !['countdown', 'running', 'paused', 'crashed'].includes(next);
     ui.dialog.hidden = !['paused', 'crashed'].includes(next);
     ui.countdown.hidden = next !== 'countdown';
+    ui['race-notices'].hidden = next !== 'running';
     ui.pause.hidden = ['paused', 'crashed'].includes(next);
     ui.menu.inert = next !== 'menu';
     ui.hud.inert = next === 'crashed' || next === 'paused';
@@ -178,6 +192,11 @@ function boot() {
     ui.speed.textContent = '000';
     updateMeters();
     ui.trick.textContent = '';
+    for (const warning of warnings) {
+      warning.kind = '';
+      warning.remaining = 0;
+      warning.element.hidden = true;
+    }
     ui.impact.classList.remove('flash');
   }
 
@@ -329,9 +348,47 @@ function boot() {
     const low = race.battery <= BATTERY_LOW;
     ui.battery.classList.toggle('low', low);
     ui['battery-title'].textContent = low ? 'Battery low' : 'Drive battery';
-    const status = race.y > 0 ? 'Jetpack active' : race.fuel < JUMP_FUEL ? 'Jetpack empty'
-      : race.cooldown > 0 ? 'Jetpack cooling' : 'Jetpack ready';
+    const condition = jetpackCondition(race.fuel);
+    const locked = condition === 'jetpack-empty';
+    const status = locked ? (touchControls.matches ? 'Jump locked' : 'Space locked')
+      : race.y > 0 ? 'Jetpack active' : race.cooldown > 0 ? 'Jetpack cooling'
+      : condition === 'jetpack-low' ? 'Jetpack low' : 'Jetpack ready';
     if (ui['thrust-title'].textContent !== status) ui['thrust-title'].textContent = status;
+    const jumpDisabled = String(locked);
+    if (ui.jump.getAttribute('aria-disabled') !== jumpDisabled) {
+      ui.jump.setAttribute('aria-disabled', jumpDisabled);
+      ui.jump.setAttribute('aria-label', locked ? 'Jump locked. Collect a blue booster.'
+        : 'Jump. Hold for a 360-degree barrel roll.');
+      ui['jump-hint'].textContent = locked ? 'Find a booster' : 'Hold to roll';
+    }
+  }
+
+  function updateWarning(warning, kind, dt, retry = false) {
+    const changed = kind !== warning.kind;
+    warning.kind = kind;
+    if (!kind) {
+      warning.remaining = 0;
+    } else if (changed || (retry && warning.remaining <= 0)) {
+      warning.remaining = WARNING_TIME;
+      warning.element.dataset.kind = kind;
+      if (kind === 'jetpack-empty') {
+        warning.title.textContent = 'Jetpack empty';
+        warning.hint.textContent = touchControls.matches
+          ? 'Jump is locked until you collect a blue booster.'
+          : 'Space is locked until you collect a blue booster.';
+      } else if (kind === 'jetpack-low') {
+        warning.title.textContent = 'Low jetpack';
+        warning.hint.textContent = 'One jump left. Collect a blue booster.';
+      } else {
+        warning.title.textContent = 'Low battery';
+        warning.hint.textContent = 'Collect a red lightning bolt.';
+      }
+      if (changed) audio.hit(kind);
+    } else {
+      warning.remaining -= dt;
+    }
+    const hidden = warning.remaining <= 0;
+    if (warning.element.hidden !== hidden) warning.element.hidden = hidden;
   }
 
   function announce(message, kind) {
@@ -351,9 +408,6 @@ function boot() {
       pressed: jumpPressed,
     });
     jumpPressed = false;
-    if (attemptedJump && race.fuel < JUMP_FUEL && !events.includes('jump')) {
-      announce('Collect a blue booster to jump', 'booster');
-    }
     traffic.update(dt, race.speed, race.elapsed);
     for (const event of events) {
       if (event === 'jump') audio.hit('jump');
@@ -383,6 +437,11 @@ function boot() {
     }
     if (traffic.vehicles.some((vehicle) => hitsTraffic(race, vehicle))) finish('collision');
     else if (race.battery <= 0) finish('battery');
+    else {
+      const condition = jetpackCondition(race.fuel);
+      updateWarning(jetpackWarning, condition, dt, attemptedJump && condition === 'jetpack-empty');
+      updateWarning(batteryWarning, race.battery <= BATTERY_LOW ? 'battery-low' : '', dt);
+    }
   }
 
   function menuScene(dt) {

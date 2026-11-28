@@ -199,13 +199,28 @@ kbd {
 .meter.low .meter-label { color: var(--battery); }
 .meter-jetpack i { transform: scaleX(0); }
 .touch { display: none; }
-.countdown, .trick { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; }
+.countdown, .race-notices { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; }
 .countdown {
   top: 31%; font: italic 900 clamp(76px, 14vw, 190px)/1 var(--display); color: var(--ink);
   text-shadow: 0 6px 32px #070910; letter-spacing: -0.035em;
 }
+.race-notices { top: 21%; z-index: 2; width: min(712px, calc(100% - 28px)); display: grid; gap: 8px; justify-items: center; }
+.race-warnings { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.race-warnings:not(:has(.race-warning:not([hidden]))) { display: none; }
+.race-warning {
+  display: grid; justify-items: center; gap: 7px; text-align: center; padding: 12px 18px;
+  background: #0b111be8; border-bottom: 3px solid var(--warning-color); box-shadow: 0 8px 25px #04070c80;
+  --warning-color: var(--jetpack);
+}
+.race-warning[data-kind="jetpack-empty"] { --warning-color: #91edff; }
+.race-warning[data-kind="battery-low"] { --warning-color: var(--battery); }
+.race-warning strong {
+  color: var(--warning-color); text-transform: uppercase; letter-spacing: -.018em;
+  font: italic 900 clamp(25px, 4vw, 52px)/.98 var(--display);
+}
+.race-warning span { color: var(--ink); font-size: clamp(11px, 1.4vw, 14px); font-weight: 650; }
 .trick {
-  top: 25%; font-weight: 730; letter-spacing: 0.12em; text-transform: uppercase;
+  font-weight: 730; letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--ink); background: #101419cc; border-bottom: 2px solid var(--accent); padding: 10px 17px; font-size: 12px; white-space: nowrap;
 }
 .trick:empty { display: none; }
@@ -277,7 +292,7 @@ kbd {
   .text-button { font-size: 10px; }
   .record strong { font-size: 21px; }
   .telemetry { bottom: max(20px, env(safe-area-inset-bottom)); gap: 14px; }
-  .trick { max-width: calc(100% - 28px); text-align: center; white-space: normal; }
+  .trick { text-align: center; white-space: normal; }
 }
 
 @media (pointer: coarse) {
@@ -295,6 +310,7 @@ kbd {
   }
   .touch button:active { background: var(--accent); color: #11151d; }
   .touch .jump-button { display: grid; place-content: center; gap: 3px; }
+  .touch .jump-button[aria-disabled="true"] { color: var(--jetpack); background: #101924dd; border-color: #77e4ff65; }
   .jump-button small { font-size: 9px; line-height: 1; }
   .telemetry { bottom: max(76px, calc(env(safe-area-inset-bottom) + 62px)); }
   .route-chip { bottom: max(146px, calc(env(safe-area-inset-bottom) + 134px)); }

@@ -197,6 +197,12 @@ export function createAudio() {
   let engine;
   let idle;
   let enabled = false;
+  let nextWarning = 0;
+  const warningNotes = {
+    'jetpack-low': [740],
+    'jetpack-empty': [650, 495],
+    'battery-low': [415, 415],
+  };
 
   function init() {
     context = new AudioContext();
@@ -214,6 +220,20 @@ export function createAudio() {
     engine.frequency.value = 47;
     engine.connect(low);
     engine.start();
+  }
+
+  function playTone(time, first, last, length, level) {
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    tone.type = 'triangle';
+    tone.frequency.setValueAtTime(first, time);
+    tone.frequency.exponentialRampToValueAtTime(last, time + length * .73);
+    volume.gain.setValueAtTime(.001, time);
+    volume.gain.exponentialRampToValueAtTime(level, time + .012);
+    volume.gain.exponentialRampToValueAtTime(.001, time + length);
+    tone.connect(volume).connect(master);
+    tone.start(time);
+    tone.stop(time + length + .01);
   }
 
   return {
@@ -239,18 +259,16 @@ export function createAudio() {
     },
     hit(kind) {
       if (!enabled || context?.state !== 'running') return;
+      const notes = warningNotes[kind];
+      if (notes) {
+        const time = Math.max(context.currentTime, nextWarning);
+        notes.forEach((note, index) => playTone(time + index * .15, note, note, .115, .27));
+        nextWarning = time + notes.length * .15 + .055;
+        return;
+      }
       if (kind === 'boost' || kind === 'charge') {
-        const tone = context.createOscillator();
-        const volume = context.createGain();
-        const time = context.currentTime;
-        tone.type = 'triangle';
-        tone.frequency.setValueAtTime(kind === 'charge' ? 270 : 410, time);
-        tone.frequency.exponentialRampToValueAtTime(kind === 'charge' ? 620 : 940, time + .19);
-        volume.gain.setValueAtTime(.24, time);
-        volume.gain.exponentialRampToValueAtTime(.001, time + .26);
-        tone.connect(volume).connect(master);
-        tone.start(time);
-        tone.stop(time + .27);
+        const battery = kind === 'charge';
+        playTone(context.currentTime, battery ? 270 : 410, battery ? 620 : 940, .26, .24);
         return;
       }
       const duration = kind === 'impact' ? 0.39 : kind === 'jump' ? 0.46 : 0.16;

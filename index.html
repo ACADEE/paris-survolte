@@ -86,14 +86,24 @@
           <button type="button" data-control="ArrowLeft" aria-label="Steer left">←</button>
           <button type="button" data-control="ArrowRight" aria-label="Steer right">→</button>
         </div>
-        <button class="jump-button" type="button" data-control="Space" aria-label="Jump. Hold for a 360-degree barrel roll.">
-          Jump <small>Hold to roll</small>
+        <button id="jump" class="jump-button" type="button" data-control="Space" aria-label="Jump. Hold for a 360-degree barrel roll.">
+          Jump <small id="jump-hint">Hold to roll</small>
         </button>
       </div>
     </section>
 
     <div id="countdown" class="countdown" aria-live="polite" hidden></div>
-    <div id="trick" class="trick" role="status"></div>
+    <div id="race-notices" class="race-notices" hidden>
+      <div class="race-warnings">
+        <div id="jetpack-warning" class="race-warning" role="status" hidden>
+          <strong></strong><span></span>
+        </div>
+        <div id="battery-warning" class="race-warning" role="status" hidden>
+          <strong></strong><span></span>
+        </div>
+      </div>
+      <div id="trick" class="trick" role="status"></div>
+    </div>
     <section id="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>
       <p id="dialog-label" class="dialog-label"></p>
       <h2 id="dialog-title"></h2>
