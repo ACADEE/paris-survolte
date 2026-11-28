@@ -18,7 +18,7 @@ export function rankScores(entries) {
 }
 
 export function qualifies(time, scores) {
-  return isScore(time) && (scores.length < SCORE_LIMIT || time > scores.at(-1).time);
+  return isScore(time) && (!scores.length || time > scores.at(-1).time);
 }
 
 export function formatScore(time) {
