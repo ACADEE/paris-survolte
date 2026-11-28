@@ -24,7 +24,11 @@
     <section id="menu" class="menu" aria-labelledby="title" hidden>
       <p class="location"><span></span> Paris after dark</p>
       <h1 id="title">PARIS <em>OVERDRIVE</em></h1>
-      <p class="pitch">Weave through traffic and collect rocket boosters.<br>Survive as long as you can.</p>
+      <p class="pitch">Dodge traffic and keep the battery alive.</p>
+      <ul class="pickup-legend" aria-label="Pickups">
+        <li class="legend-battery">Recharge the car</li>
+        <li class="legend-booster">Power the jetpack</li>
+      </ul>
       <div class="menu-actions">
         <button id="start" class="action" type="button">Start race <span aria-hidden="true">↗</span></button>
         <a class="playlist-link score-link" href="#home-scores">High scores <span aria-hidden="true">↓</span></a>
@@ -66,9 +70,15 @@
       </div>
       <div class="telemetry">
         <div class="speed"><strong id="speed">000</strong><span>km/h</span></div>
-        <div class="thrust">
-          <div class="fuel-label"><span id="thrust-title">Thrusters ready</span><b id="jetpack-fuel">100%</b></div>
-          <span><i id="thrust-charge"></i></span>
+        <div class="meters">
+          <div class="meter meter-battery" id="battery">
+            <div class="meter-label"><span id="battery-title">Drive battery</span><b id="battery-level">100%</b></div>
+            <span aria-hidden="true"><i id="battery-charge"></i></span>
+          </div>
+          <div class="meter meter-jetpack">
+            <div class="meter-label"><span id="thrust-title">Jetpack empty</span><b id="jetpack-fuel">0%</b></div>
+            <span aria-hidden="true"><i id="thrust-charge"></i></span>
+          </div>
         </div>
       </div>
       <div class="touch" aria-label="Touch controls">

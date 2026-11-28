@@ -253,7 +253,7 @@ export function makeTraffic(scene) {
       place('car', 0.16, -62, 9);
       place('van', -5.62, -72, 9);
       place('bus', 4.84, -85, 9.3);
-      place('motorcycle', 3.30, -38, 11.9);
+      place('motorcycle', 5.35, -46, 11.9);
       place('scooter', -2.82, -49, 8.8);
       farthest = 113;
       while (farthest < 285) {

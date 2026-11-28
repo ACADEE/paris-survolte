@@ -2,11 +2,14 @@ import * as T from 'three';
 import { createRoadster, poseDoors, poseWing } from './roadster.js';
 import { createBoulevard, decorateSky, makeShadow, reflectionTexture } from './paris.js';
 import { createParisRoute, routeScenery } from './landmarks.js';
-import { createBoosters } from './boosters.js';
-import { createShowroom } from './showroom.js';
+import { createPickups } from './boosters.js';
+import { createParisArrival } from './arrival.js';
 import { makeTraffic } from './traffic.js';
 import { createAudio, createEffects } from './effects.js';
-import { freshRun, advanceRun, hitsTraffic, thrustPower, refillJetpack, FUEL_CAPACITY, JUMP_FUEL, EDGE } from './race.js';
+import {
+  freshRun, advanceRun, hitsTraffic, thrustPower, refillJetpack, refillBattery,
+  BATTERY_CAPACITY, BATTERY_LOW, FUEL_CAPACITY, JUMP_FUEL, EDGE,
+} from './race.js';
 import { createSoundtrack } from './soundtrack.js';
 import { createLeaderboard } from './leaderboard.js';
 import { formatScore } from './scores.js';
@@ -15,6 +18,7 @@ const element = (id) => document.getElementById(id);
 const ui = Object.fromEntries([
   'game', 'world', 'loading', 'menu', 'menu-footer', 'menu-record', 'start', 'sound', 'sound-label',
   'hud', 'timer', 'hud-record', 'pause', 'speed', 'thrust-title', 'thrust-charge', 'jetpack-fuel',
+  'battery', 'battery-title', 'battery-level', 'battery-charge',
   'route-district', 'route-landmark', 'countdown',
   'trick', 'dialog', 'dialog-label', 'dialog-title', 'results', 'result-time', 'result-record',
   'primary', 'primary-label', 'back', 'impact', 'home-scores', 'crash-scores',
@@ -78,7 +82,7 @@ function boot() {
   const camera = new T.PerspectiveCamera(41, 1, 0.12, 405);
   const sky = decorateSky(scene);
   const nightReflection = reflectionTexture();
-  const showroom = createShowroom(scene);
+  const arrival = createParisArrival(scene);
   scene.environmentIntensity = 0.80;
   const ambient = new T.HemisphereLight(0xb6c7eb, 0x544843, 1.74);
   scene.add(ambient);
@@ -97,7 +101,7 @@ function boot() {
 
   const boulevard = createBoulevard(scene, 13);
   const route = createParisRoute(scene);
-  const boosters = createBoosters(scene);
+  const pickups = createPickups(scene);
   const car = createRoadster();
   const lift = new T.Group();
   const rollPivot = new T.Group();
@@ -121,6 +125,7 @@ function boot() {
   let frameTime = 0;
   let accumulator = 0;
   let crashTime = 0;
+  let collided = false;
   let trickTime = 0;
   let cameraFollow = 0;
   let airFollow = 0;
@@ -171,9 +176,7 @@ function boot() {
     lastReadout = '';
     ui.timer.innerHTML = '00:00<span>.00</span>';
     ui.speed.textContent = '000';
-    ui['thrust-title'].textContent = 'Thrusters ready';
-    ui['jetpack-fuel'].textContent = '100%';
-    ui['thrust-charge'].style.transform = 'scaleX(1)';
+    updateMeters();
     ui.trick.textContent = '';
     ui.impact.classList.remove('flash');
   }
@@ -187,24 +190,27 @@ function boot() {
     if (pointer !== undefined && ui.world.hasPointerCapture(pointer)) ui.world.releasePointerCapture(pointer);
   }
 
-  function finish() {
+  function finish(cause) {
     const newBest = race.elapsed > best;
     if (newBest) {
       best = race.elapsed;
       try { localStorage.setItem(STORAGE_KEY, String(best)); } catch { /* Keep the current session's score. */ }
     }
     crashTime = 0;
-    ui.impact.classList.remove('flash');
-    void ui.impact.offsetWidth;
-    ui.impact.classList.add('flash');
+    collided = cause === 'collision';
+    if (collided) {
+      ui.impact.classList.remove('flash');
+      void ui.impact.offsetWidth;
+      ui.impact.classList.add('flash');
+      effects.impact(race.x, race.y);
+      audio.hit('impact');
+    }
     ui['dialog-label'].textContent = newBest ? 'New personal best' : 'Race over';
-    ui['dialog-title'].textContent = 'Crash';
+    ui['dialog-title'].textContent = collided ? 'Crash' : 'Battery depleted';
     ui['primary-label'].textContent = 'Play again';
     ui['result-time'].textContent = format(race.elapsed);
     ui.results.hidden = false;
     ui.trick.textContent = '';
-    effects.impact(race.x, race.y);
-    audio.hit('impact');
     resetInputs();
     race.speed = 0;
     syncBest();
@@ -215,6 +221,7 @@ function boot() {
 
   function menu(reset = true) {
     resetInputs();
+    race = freshRun();
     resetReadout();
     effects.clear();
     if (reset) menuTime = 0;
@@ -230,18 +237,20 @@ function boot() {
     shadow.position.set(0, 0.014, 0);
     shadow.scale.set(3.65, 6.01, 1);
     shadow.material.opacity = 0.99;
-    boulevard.hide();
+    boulevard.update(0, (distance) => ({ river: 0, open: [distance > 142, distance > 142] }));
     route.hide();
-    boosters.reset();
+    pickups.booster.reset();
+    pickups.battery.reset();
     sky.visible = false;
-    showroom.group.visible = true;
-    scene.environment = showroom.environment;
-    scene.environmentIntensity = 0.78;
+    arrival.group.visible = true;
+    scene.environment = arrival.environment;
+    scene.environmentIntensity = 0.94;
     ambient.intensity = 1.07;
     moon.intensity = 1.52;
-    sun.intensity = 0.64;
+    sun.intensity = 0.87;
     traffic.vehicles.forEach(({ mesh }) => { mesh.visible = false; });
-    scene.fog.density = 0.007;
+    scene.fog.color.setHex(0x503b49);
+    scene.fog.density = 0.0047;
     syncBest();
     stateTo('menu');
     void leaderboard.refresh();
@@ -251,10 +260,10 @@ function boot() {
   function start() {
     if (soundOn) audio.set(true);
     resetInputs();
+    race = freshRun();
     resetReadout();
     effects.clear();
     poseDoors(car.doors, 0);
-    race = freshRun();
     countdown = COUNTDOWN;
     accumulator = 0;
     cameraFollow = 0;
@@ -262,15 +271,17 @@ function boot() {
     wingOpening = 0;
     trickTime = 0;
     traffic.reset();
-    boosters.reset();
+    pickups.booster.reset();
+    pickups.battery.reset();
     sky.visible = true;
-    showroom.group.visible = false;
+    arrival.group.visible = false;
     scene.environment = nightReflection;
     scene.environmentIntensity = 0.80;
     ambient.intensity = 1.74;
     moon.intensity = 2.36;
     sun.intensity = 1.46;
     lastStage = null;
+    scene.fog.color.setHex(0x514741);
     scene.fog.density = 0.0055;
     ui.countdown.textContent = '3';
     stateTo('countdown');
@@ -305,16 +316,34 @@ function boot() {
       ui.timer.innerHTML = clock + '<span>.' + fractional + '</span>';
     }
     ui.speed.textContent = String(Math.round(race.speed * 3.6)).padStart(3, '0');
-    ui['thrust-charge'].style.transform = 'scaleX(' + race.fuel / FUEL_CAPACITY + ')';
-    ui['jetpack-fuel'].textContent = Math.round(race.fuel / FUEL_CAPACITY * 100) + '%';
-    const status = race.y > 0 ? 'Thrusters firing' : race.fuel < JUMP_FUEL ? 'Collect a booster'
-      : race.cooldown > 0 ? 'Cooling down' : 'Thrusters ready';
+    updateMeters();
+  }
+
+  function updateMeters() {
+    const fuelLevel = race.fuel / FUEL_CAPACITY;
+    const batteryLevel = race.battery / BATTERY_CAPACITY;
+    ui['thrust-charge'].style.transform = 'scaleX(' + fuelLevel + ')';
+    ui['jetpack-fuel'].textContent = Math.round(fuelLevel * 100) + '%';
+    ui['battery-charge'].style.transform = 'scaleX(' + batteryLevel + ')';
+    ui['battery-level'].textContent = Math.ceil(batteryLevel * 100) + '%';
+    const low = race.battery <= BATTERY_LOW;
+    ui.battery.classList.toggle('low', low);
+    ui['battery-title'].textContent = low ? 'Battery low' : 'Drive battery';
+    const status = race.y > 0 ? 'Jetpack active' : race.fuel < JUMP_FUEL ? 'Jetpack empty'
+      : race.cooldown > 0 ? 'Jetpack cooling' : 'Jetpack ready';
     if (ui['thrust-title'].textContent !== status) ui['thrust-title'].textContent = status;
+  }
+
+  function announce(message, kind) {
+    ui.trick.dataset.kind = kind;
+    ui.trick.textContent = message;
+    trickTime = 1.45;
   }
 
   function stepRace(dt) {
     const steering = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
     const previous = { distance: race.distance, x: race.x, y: race.y };
+    const attemptedJump = jumpPressed && race.y === 0;
     const events = advanceRun(race, dt, {
       steering,
       targetX: steering ? null : swipeTarget,
@@ -322,6 +351,9 @@ function boot() {
       pressed: jumpPressed,
     });
     jumpPressed = false;
+    if (attemptedJump && race.fuel < JUMP_FUEL && !events.includes('jump')) {
+      announce('Collect a blue booster to jump', 'booster');
+    }
     traffic.update(dt, race.speed, race.elapsed);
     for (const event of events) {
       if (event === 'jump') audio.hit('jump');
@@ -330,39 +362,49 @@ function boot() {
         effects.touchdown(race.x, 1);
       }
       if (event === 'roll') {
-        ui.trick.textContent = '360° barrel roll';
-        trickTime = 1.25;
+        announce('360° barrel roll', 'booster');
       }
     }
-    if (boosters.collect(previous, race)) {
+    if (pickups.booster.collect(previous, race)) {
       refillJetpack(race);
-      effects.refill(race.x, race.y);
+      effects.refill(race.x, race.y, 'booster');
       audio.hit('boost');
-      ui.trick.textContent = 'Jetpack refilled';
-      trickTime = 1.20;
+      announce('Jetpack refilled', 'booster');
+    }
+    if (pickups.battery.collect(previous, race)) {
+      const gain = Math.round(refillBattery(race));
+      effects.refill(race.x, race.y, 'battery');
+      audio.hit('charge');
+      announce('Battery +' + gain + '%', 'battery');
     }
     if (trickTime > 0) {
       trickTime -= dt;
       if (trickTime <= 0) ui.trick.textContent = '';
     }
-    if (traffic.vehicles.some((vehicle) => hitsTraffic(race, vehicle))) finish();
+    if (traffic.vehicles.some((vehicle) => hitsTraffic(race, vehicle))) finish('collision');
+    else if (race.battery <= 0) finish('battery');
   }
 
   function menuScene(dt) {
     menuTime += dt;
     const doorMotion = 1 - smoothstep(menuTime, 1.08, 2.4);
     poseDoors(car.doors, reduceMotion ? 0 : doorMotion);
-    camera.fov = phone ? 48 : 36;
-    const arc = reduceMotion ? 0 : 0.22 * Math.sin(Math.min(menuTime, 16) * 0.20);
-    const angle = 0.81 + arc * 0.47;
-    const radius = phone ? clamp(6.02 * height / width, 8.75, 15.0) : 7.74 + 1.18 * Math.max(0, 1.52 - width / height);
-    camera.position.set(Math.sin(angle) * radius, phone ? 1.74 : 1.60, -Math.cos(angle) * radius);
-    camera.lookAt(0, 0.74, 0);
-    camera.setViewOffset(width, height, (phone ? 0 : -0.152) * width, (phone ? -0.158 : -0.094) * height, width, height);
-    rim.position.x = 4.8;
-    rim.intensity = 56;
+    const angle = 2.28 + (reduceMotion ? 0 : Math.max(0, menuTime - 1.45) * 0.175);
+    lift.position.x = phone ? 0.07 : 2.20;
+    lift.rotation.y = angle;
+    shadow.position.x = lift.position.x;
+    shadow.rotation.set(-Math.PI / 2, 0, -angle);
+    camera.fov = phone ? 48 : 39;
+    const setback = phone ? clamp(6.12 * height / width, 8.75, 16.4) : 8.7 + Math.max(0, 1.55 - width / height) * 2;
+    camera.position.set(phone ? 0 : .64, phone ? 2.24 : 1.62, setback);
+    camera.lookAt(phone ? 0 : .24, phone ? 2.02 : 1.14, -13);
+    camera.setViewOffset(width, height, (phone ? 0 : -0.095) * width, (phone ? -0.107 : -0.015) * height, width, height);
+    arrival.tower.position.x = phone ? 6.3 : 2.2;
+    arrival.tower.position.z = phone ? -114 : -147;
+    rim.position.set(2.0, 4.1, 4.2);
+    rim.intensity = 65;
     tailGlow.position.x = -2.4;
-    tailGlow.intensity = 32;
+    tailGlow.intensity = 17;
   }
 
   function raceScene(dt) {
@@ -373,7 +415,7 @@ function boot() {
       ui['route-district'].textContent = stage.district;
       ui['route-landmark'].textContent = stage.name;
     }
-    const swing = state === 'crashed' ? Math.exp(-crashTime * 6) * Math.sin(crashTime * 23) * 0.19 : 0;
+    const swing = state === 'crashed' && collided ? Math.exp(-crashTime * 6) * Math.sin(crashTime * 23) * 0.19 : 0;
     lift.position.set(race.x, race.y, 0);
     car.shell.position.y = -race.suspension * 0.52;
     wingOpening = damp(wingOpening, race.y > 0.16 ? 1 : 0, 7.4, dt);
@@ -385,6 +427,7 @@ function boot() {
       roll.rotation.x = -race.distance / 0.366;
     });
     shadow.position.x = race.x;
+    shadow.rotation.z = 0;
     shadow.scale.set(3.6 + race.y * 0.36, 5.6 + race.y * 0.40, 1);
     shadow.material.opacity = 0.86 / (1 + race.y * 0.49);
     cameraFollow = damp(cameraFollow, race.x, phone ? 12 : 4.4, dt);
@@ -397,12 +440,13 @@ function boot() {
     camera.updateProjectionMatrix();
     camera.position.set(followX * (phone ? 0.98 : 0.60) + shake, 4.31 + airFollow * 0.43 + launch * 0.42, 8.65 + launch * 1.4);
     camera.lookAt(followX * (phone ? 0.91 : 0.40), 1.97 + airFollow * 0.52, -9.65);
-    rim.position.x = 4.8 + 0.7 * race.x;
+    rim.position.set(4.8 + 0.7 * race.x, 3.7, -4);
     rim.intensity = 27;
     tailGlow.intensity = 11;
     tailGlow.position.x = race.x;
     if (state !== 'paused') {
-      boosters.update(race.distance, frameTime);
+      pickups.booster.update(race.distance, frameTime);
+      pickups.battery.update(race.distance, frameTime);
       effects.update(dt, frameTime, state === 'running' ? thrustPower(race) : 0, race.speed);
     }
   }
@@ -413,7 +457,7 @@ function boot() {
     const dt = Math.min(0.24, sinceFrame);
     lastRacingFrame = now;
     frameTime += dt;
-    if (state === 'menu') menuScene(dt);
+    if (state === 'menu') menuScene(Math.min(0.65, sinceFrame));
     else {
       if (state === 'countdown') {
         countdown -= dt;

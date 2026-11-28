@@ -3,12 +3,16 @@ export const COOLDOWN = 1.25;
 export const ROLL_TRIGGER = 0.31;
 export const ROLL_LENGTH = 0.79;
 export const FUEL_CAPACITY = 100;
+export const BATTERY_CAPACITY = 100;
+export const BATTERY_REFILL = 36;
+export const BATTERY_LOW = 25;
 export const JUMP_FUEL = 24;
 export const ROLL_FUEL = 14;
 const GRAVITY = 12.85;
 const JUMP_SPEED = 10.9;
 const MAX_TURN_SPEED = 7.7;
 const START_SPEED = 23.5;
+const BATTERY_PER_METRE = 0.18;
 const SPEED_INTERVAL = 10;
 const SPEED_STEP = 2;
 const TAU = Math.PI * 2;
@@ -19,7 +23,7 @@ const ease = (n, to, rate, dt) => to + (n - to) * Math.exp(-rate * dt);
 export function freshRun() {
   return {
     elapsed: 0, distance: 0, speed: START_SPEED,
-    x: 0, xSpeed: 0, y: 0, ySpeed: 0, jumpTime: 0, cooldown: 0, fuel: FUEL_CAPACITY,
+    x: 0, xSpeed: 0, y: 0, ySpeed: 0, jumpTime: 0, cooldown: 0, fuel: 0, battery: BATTERY_CAPACITY,
     turn: 0, rollFrom: null, rollDirection: -1, lean: 0, roll: 0, pitch: 0, suspension: 0,
   };
 }
@@ -29,13 +33,22 @@ export function refillJetpack(race) {
   race.cooldown = 0;
 }
 
+export function refillBattery(race) {
+  const previous = race.battery;
+  race.battery = Math.min(BATTERY_CAPACITY, previous + BATTERY_REFILL);
+  return race.battery - previous;
+}
+
 export function advanceRun(race, dt, controls) {
   const { steering, targetX = null, jumping, pressed } = controls;
   const events = [];
   race.elapsed += dt;
   const speedSteps = Math.floor((race.elapsed + 1e-8) / SPEED_INTERVAL);
-  race.speed = START_SPEED + speedSteps * SPEED_STEP;
-  race.distance += race.speed * dt;
+  const power = clamp(0.67 + race.battery * 0.0275, 0.67, 1);
+  race.speed = (START_SPEED + speedSteps * SPEED_STEP) * power;
+  const travel = race.speed * dt;
+  race.distance += travel;
+  race.battery = Math.max(0, race.battery - travel * BATTERY_PER_METRE);
   const offset = targetX === null ? 0 : targetX - race.x;
   const turn = targetX === null ? steering : clamp(offset / 1.28, -1, 1);
   if (turn) race.turn = Math.sign(turn);

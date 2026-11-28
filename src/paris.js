@@ -352,7 +352,6 @@ export function createBoulevard(scene, count = 13) {
   blocks.forEach(({ group }) => scene.add(group));
 
   return {
-    hide() { blocks.forEach(({ group }) => { group.visible = false; }); },
     update(distance, sceneryAt) {
       assets.water.uniforms.travel.value = distance;
       blocks.forEach(({ group, buildings, river, verge }, index) => {
@@ -371,11 +370,11 @@ export function createBoulevard(scene, count = 13) {
   };
 }
 
-export function createEiffel() {
+export function createEiffel({ illuminated = false } = {}) {
   const tower = new T.Group();
-  const main = lit(0x95735d, 0.21);
-  const bracing = lit(0x806453, 0.23);
-  const dazzling = lit(0xe6b286, 0.81);
+  const main = illuminated ? lit(0xc98846, 0.96) : lit(0x95735d, 0.21);
+  const bracing = illuminated ? lit(0xa46a3a, 0.65) : lit(0x806453, 0.23);
+  const dazzling = illuminated ? lit(0xffc982, 1.65) : lit(0xe6b286, 0.81);
   const masonry = lit(0x83776a, 0.76);
   const lattice = new T.BoxGeometry(1, 1, 1);
   const up = new T.Vector3(0, 1, 0);

@@ -1,6 +1,7 @@
 import * as T from 'three';
+import { createEiffel } from './paris.js';
 
-function studioReflection() {
+function streetReflection() {
   const width = 384;
   const height = 192;
   const pixels = new Uint16Array(width * height * 4);
@@ -44,9 +45,9 @@ const worldShader = `
   }
 `;
 
-export function createShowroom(scene) {
+export function createParisArrival(scene) {
   const group = new T.Group();
-  const backdrop = new T.Mesh(new T.SphereGeometry(90, 30, 16), new T.ShaderMaterial({
+  const backdrop = new T.Mesh(new T.SphereGeometry(320, 32, 20), new T.ShaderMaterial({
     vertexShader: worldShader,
     side: T.BackSide,
     depthWrite: false,
@@ -54,9 +55,13 @@ export function createShowroom(scene) {
       varying vec3 vWorld;
       void main() {
         vec3 d = normalize(vWorld);
-        float haze = pow(max(dot(d, normalize(vec3(-0.33, 0.04, 0.94))), 0.0), 7.0);
-        float elevation = exp(-8.4 * abs(d.y - .02));
-        vec3 color = vec3(.005, .007, .010) + haze * elevation * vec3(.050, .058, .073);
+        float haze = pow(max(dot(d, normalize(vec3(.035, .03, -1.0))), 0.0), 4.0);
+        float elevation = smoothstep(-.028, .43, d.y);
+        float cloud = .45 + .31 * sin(d.y * 36.0 + sin(d.x * 15.0) * 1.4)
+          + .13 * sin(d.y * 67.0 + d.x * 16.0 + sin(d.x * 38.0));
+        vec3 color = mix(vec3(.039, .028, .043), vec3(.007, .014, .032), elevation);
+        color += haze * exp(-6.6 * abs(d.y - .02)) * vec3(.073, .036, .022);
+        color += cloud * elevation * (1.0 - elevation) * vec3(.030, .037, .065);
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
       }
@@ -65,33 +70,45 @@ export function createShowroom(scene) {
   backdrop.renderOrder = -110;
   group.add(backdrop);
 
-  const floor = new T.Mesh(new T.PlaneGeometry(280, 280), new T.ShaderMaterial({
+  const floor = new T.Mesh(new T.PlaneGeometry(17.62, 248), new T.ShaderMaterial({
     vertexShader: worldShader,
     fragmentShader: `
       varying vec3 vWorld;
+      float hash(vec2 value) {
+        return fract(sin(dot(value, vec2(127.1, 311.7))) * 43758.5453);
+      }
       void main() {
         vec2 p = vWorld.xz;
-        vec2 cool = (p - vec2(0.7, -1.6)) / vec2(4.5, 6.4);
-        vec2 rim = (p - vec2(-2.1, 1.5)) / vec2(1.6, 3.8);
-        float key = exp(-1.9 * dot(cool, cool));
-        float red = exp(-2.35 * dot(rim, rim));
-        float grain = fract(sin(dot(floor(p * 145.0), vec2(127.1, 311.7))) * 43758.5453);
-        float roughness = mix(.72, 1.21, grain);
-        vec3 color = vec3(.007, .009, .012) + key * vec3(.063, .072, .095) * roughness;
-        color += red * vec3(.093, .022, .015) * roughness;
-        vec3 direction = normalize(vWorld - cameraPosition);
-        float haze = pow(max(dot(direction, normalize(vec3(-0.33, 0.04, 0.94))), 0.0), 7.0);
-        float elevation = exp(-8.4 * abs(direction.y - .02));
-        vec3 horizon = vec3(.005, .007, .010) + haze * elevation * vec3(.050, .058, .073);
-        color = mix(color, horizon, smoothstep(10.0, 72.0, length(p)));
+        vec2 stone = p * vec2(3.65, 4.90);
+        stone.x += .5 * mod(floor(stone.y), 2.0);
+        vec2 joint = abs(fract(stone) - .5);
+        float tile = 1.0 - smoothstep(.420, .492, max(joint.x, joint.y));
+        float fade = smoothstep(19.0, 61.0, distance(vWorld, cameraPosition));
+        float grain = hash(floor(p * 64.0));
+        float wet = mix(.60 + .37 * tile * hash(floor(stone)) + .16 * grain, .94, fade);
+        float lane = exp(-pow((p.x - 1.8) * .25, 2.0));
+        float reflection = pow(max(0.0, sin(p.y * 3.0 + grain * .23)), 4.0) * .40 + .60;
+        float edge = smoothstep(2.3, 8.7, abs(p.x));
+        float storefront = pow(max(0.0, cos(p.y * .35 + step(0.0, p.x) * 2.3)), 4.0);
+        float lamps = max(storefront * .6, pow(max(0.0, cos(p.y * .19 - .65)), 9.0));
+        vec3 color = vec3(.014, .020, .030) * wet;
+        color += lane * reflection * vec3(.038, .051, .074) * wet;
+        color += edge * lamps * reflection * vec3(.094, .041, .014) * wet;
+        color = mix(color, vec3(.060, .045, .052), smoothstep(65.0, 172.0, -p.y));
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
       }
     `,
   }));
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -.012;
+  floor.position.set(0, .006, -105);
   group.add(floor);
+
+  const tower = createEiffel({ illuminated: true });
+  tower.position.set(2.2, 0, -147);
+  tower.rotation.y = -.13;
+  tower.scale.setScalar(.51);
+  group.add(tower);
   scene.add(group);
-  return { group, environment: studioReflection() };
+  return { group, tower, environment: streetReflection() };
 }
